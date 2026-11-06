@@ -25,10 +25,11 @@ import {
   writeStoredBest,
   type AudioPreferences,
 } from "./baruk01/storage";
-import { useRanking } from "./ranking/RankingProvider";
-import { requestRankingFocus } from "./ranking/events";
-
-const statusLabels: Record<Phase, string> = {
+import {
+  EMPTY_RANKING_STATE,
+  type RankingState,
+} from "./ranking/useGlobalRanking";
+import { requestRankingFocus } from "./ranking/events";const statusLabels: Record<Phase, string> = {
   idle: "Pronto",
   playing: "Em voo",
   paused: "Pausado",
@@ -58,11 +59,17 @@ export type Baruk01GameProps = {
   startSignal?: number;
   /** Notificado quando uma partida termina, com a pontuação final. */
   onRunFinish?: (score: number) => void;
+  /**
+   * Estado do ranking global. Opcional: sem ele o jogo funciona
+   * normalmente e apenas a parte social fica indisponível.
+   */
+  ranking?: RankingState;
 };
 
 export function Baruk01Game({
   startSignal = 0,
   onRunFinish,
+  ranking = EMPTY_RANKING_STATE,
 }: Baruk01GameProps = {}) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const surfaceRef = useRef<HTMLDivElement>(null);
@@ -81,7 +88,6 @@ export function Baruk01Game({
   const [qualified, setQualified] = useState(false);
   const [scenarioName, setScenarioName] = useState(scenarios[0].name);
   const prefersReducedMotion = useReducedMotion();
-  const ranking = useRanking();
 
   const bestRef = useRef(best);
   const scoreRef = useRef(0);
@@ -89,10 +95,10 @@ export function Baruk01Game({
   const bestTimerRef = useRef<number | null>(null);
   const reduceRef = useRef(false);
   const finishHandlerRef = useRef(onRunFinish);
-  const rankingRef = useRef(ranking);
   const directorRef = useRef<ScenarioDirector | null>(null);
   const scenarioIndexRef = useRef(0);
   const audioPrefsRef = useRef(audioPrefs);
+  const rankingRef = useRef<RankingState>(ranking);
   // Ponte entre o listener de teclado (dentro do efeito) e os callbacks de
   // pausa e retomada, que precisam atualizar a interface e o audio.
   const pauseHandlerRef = useRef<() => void>(() => {});
@@ -175,8 +181,11 @@ export function Baruk01Game({
 
     const onKeyDown = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
+      // `event.target` pode ser `window` ou `document` em eventos
+      // sinteticos: nesse caso nao ha `closest`.
       const isInteractive = Boolean(
-        target?.closest("button, a, input, select, textarea"),
+        typeof target?.closest === "function" &&
+          target.closest("button, a, input, select, textarea"),
       );
       if (isInteractive) return;
 

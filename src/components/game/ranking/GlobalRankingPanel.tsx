@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { RefreshCw, Trophy, WifiOff } from "lucide-react";
-import { useRanking } from "./RankingProvider";
+import { EMPTY_RANKING_STATE, type RankingState } from "./useGlobalRanking";
 import { FOCUS_RANKING_EVENT } from "./events";
 import {
   formatRankingDate,
@@ -76,7 +76,11 @@ function SkeletonRows() {
   );
 }
 
-export function GlobalRankingPanel() {
+export function GlobalRankingPanel({
+  ranking = EMPTY_RANKING_STATE,
+}: {
+  ranking?: RankingState;
+}) {
   const {
     status,
     entries,
@@ -90,7 +94,7 @@ export function GlobalRankingPanel() {
     submitState,
     submitMessage,
     submit,
-  } = useRanking();
+  } = ranking;
 
   const [name, setName] = useState("");
   const [nameError, setNameError] = useState<string | null>(null);

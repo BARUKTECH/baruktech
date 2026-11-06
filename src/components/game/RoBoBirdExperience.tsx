@@ -4,7 +4,7 @@ import { useCallback, useState } from "react";
 import { GameShowcase } from "./GameShowcase";
 import { Baruk01Player } from "./Baruk01Player";
 import { GlobalRankingPanel } from "./ranking/GlobalRankingPanel";
-import { RankingProvider } from "./ranking/RankingProvider";
+import { useGlobalRanking } from "./ranking/useGlobalRanking";
 import { useStoredBest } from "./baruk01/useStoredBest";
 
 const GAME_ANCHOR = "baruk-01";
@@ -36,6 +36,7 @@ export function RoBoBirdExperience({
 }) {
   const [startSignal, setStartSignal] = useState(0);
   const bestScore = useStoredBest();
+  const ranking = useGlobalRanking();
 
   const handlePlay = useCallback(() => {
     scrollToAnchor(GAME_ANCHOR);
@@ -48,34 +49,28 @@ export function RoBoBirdExperience({
   }, []);
 
   return (
-    <RankingProvider>
-      <div className="relative">
-        <GameShowcase
-          bestScore={bestScore}
-          onPlay={handlePlay}
-          onShowRanking={handleShowRanking}
-        />
+    <div className="relative">
+      <GameShowcase
+        bestScore={bestScore}
+        onPlay={handlePlay}
+        onShowRanking={handleShowRanking}
+      />
 
-        <div
-          className={
-            layout === "split"
-              ? "mt-8 grid gap-6 lg:grid-cols-12 lg:items-start lg:gap-6"
-              : "mt-8 grid gap-6"
-          }
-        >
-          <div
-            className={
-              layout === "split" ? "lg:col-span-8" : undefined
-            }
-          >
-            <Baruk01Player startSignal={startSignal} />
-          </div>
+      <div
+        className={
+          layout === "split"
+            ? "mt-8 grid gap-6 lg:grid-cols-12 lg:items-start lg:gap-6"
+            : "mt-8 grid gap-6"
+        }
+      >
+        <div className={layout === "split" ? "lg:col-span-8" : undefined}>
+          <Baruk01Player startSignal={startSignal} ranking={ranking} />
+        </div>
 
-          <div className={layout === "split" ? "lg:col-span-4" : undefined}>
-            <GlobalRankingPanel />
-          </div>
+        <div className={layout === "split" ? "lg:col-span-4" : undefined}>
+          <GlobalRankingPanel ranking={ranking} />
         </div>
       </div>
-    </RankingProvider>
+    </div>
   );
 }

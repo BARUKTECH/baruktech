@@ -1,15 +1,6 @@
 "use client";
 
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   checkEligibility,
   fetchRanking,
@@ -26,41 +17,37 @@ import {
 export type RankingStatus = "idle" | "loading" | "ready" | "error";
 export type RankingSubmitState = "idle" | "submitting" | "done" | "error";
 
-export type RankingContextValue = {
-  /** Estado da consulta do ranking. */
+/**
+ * Estado do ranking global.
+ *
+ * E um objeto simples (e nao um contexto React) porque o Vintext renderiza
+ * os componentes de cliente em dois renderizadores durante o
+ * desenvolvimento, e o React desaconselha compartilhar um contexto entre
+ * renderizadores diferentes.
+ */
+export type RankingState = {
   status: RankingStatus;
   entries: RankingEntry[];
   updatedAt: string | null;
   errorMessage: string | null;
-  /** Recarrega o ranking a partir do servidor. */
   refresh: () => Promise<void>;
 
-  /** Ticket da partida atual (emitido pelo servidor no início do voo). */
   ticket: RankingRunTicket | null;
-  /** Registra o início de uma partida e solicita um ticket ao servidor. */
   beginRun: () => void;
 
-  /** Resultado da verificação de elegibilidade da última pontuação. */
   qualification: RankingQualification | null;
-  /** Pontuação aguardando envio. */
   pendingScore: number | null;
-  /** `true` quando o formulário de nome deve ser exibido. */
   formOpen: boolean;
-  /** Avalia uma pontuação e abre o formulário se ela entrar no TOP 7. */
   evaluateScore: (score: number) => Promise<RankingQualification | null>;
-  /** Fecha o formulário sem enviar. */
   closeSubmission: () => void;
 
-  /** Estado do envio em andamento. */
   submitState: RankingSubmitState;
   submitMessage: string | null;
-  /** Envia o resultado com o nome informado. */
   submit: (name: string) => Promise<boolean>;
 };
 
-const RankingContext = createContext<RankingContextValue | null>(null);
-
-const FALLBACK_VALUE: RankingContextValue = {
+/** Estado inerte usado quando o ranking nao esta disponivel. */
+export const EMPTY_RANKING_STATE: RankingState = {
   status: "idle",
   entries: [],
   updatedAt: null,
@@ -78,7 +65,13 @@ const FALLBACK_VALUE: RankingContextValue = {
   submit: async () => false,
 };
 
-export function RankingProvider({ children }: { children: ReactNode }) {
+/**
+ * Controla o ranking global: consulta, elegibilidade e envio.
+ *
+ * Nenhuma falha aqui impede uma partida: todos os erros viram estado de
+ * interface e o jogo continua funcionando normalmente.
+ */
+export function useGlobalRanking(): RankingState {
   const [status, setStatus] = useState<RankingStatus>("loading");
   const [entries, setEntries] = useState<RankingEntry[]>([]);
   const [updatedAt, setUpdatedAt] = useState<string | null>(null);
@@ -123,17 +116,13 @@ export function RankingProvider({ children }: { children: ReactNode }) {
     applySnapshot(await fetchRanking());
   }, [applySnapshot]);
 
-  /**
-   * Recarga manual (botão "Atualizar"). O estado "loading" é aplicado no
-   * handler do clique, fora do ciclo de renderização.
-   */
   const refreshWithLoading = useCallback(async () => {
     setStatus("loading");
     await refresh();
   }, [refresh]);
 
-  // Carga inicial. As atualizações de estado acontecem dentro do callback
-  // assíncrono da promise, nunca de forma síncrona no corpo do efeito.
+  // Carga inicial. As atualizacoes de estado acontecem dentro do callback
+  // assincrono da promise, nunca de forma sincrona no corpo do efeito.
   useEffect(() => {
     let cancelled = false;
 
@@ -154,8 +143,8 @@ export function RankingProvider({ children }: { children: ReactNode }) {
     setSubmitState("idle");
     setSubmitMessage(null);
 
-    // O ticket é best-effort: se o servidor não responder, o jogo segue
-    // normalmente e apenas o envio ao ranking fica indisponível.
+    // O ticket e best-effort: se o servidor nao responder, o jogo segue
+    // normalmente e apenas o envio ao ranking fica indisponivel.
     void requestRunTicket().then((result) => {
       if (!mountedRef.current) return;
       if (result.ok) setTicket(result.data);
@@ -194,14 +183,14 @@ export function RankingProvider({ children }: { children: ReactNode }) {
 
       if (pendingScore === null) {
         setSubmitState("error");
-        setSubmitMessage("Nenhuma pontuação pendente para enviar.");
+        setSubmitMessage("Nenhuma pontuacao pendente para enviar.");
         return false;
       }
 
       if (!ticket) {
         setSubmitState("error");
         setSubmitMessage(
-          "Não foi possível validar esta partida. O ranking pode estar indisponível.",
+          "Nao foi possivel validar esta partida. O ranking pode estar indisponivel.",
         );
         return false;
       }
@@ -238,52 +227,21 @@ export function RankingProvider({ children }: { children: ReactNode }) {
     [pendingScore, ticket],
   );
 
-  const value = useMemo<RankingContextValue>(
-    () => ({
-      status,
-      entries,
-      updatedAt,
-      errorMessage,
-      refresh: refreshWithLoading,
-      ticket,
-      beginRun,
-      qualification,
-      pendingScore,
-      formOpen,
-      evaluateScore,
-      closeSubmission,
-      submitState,
-      submitMessage,
-      submit,
-    }),
-    [
-      status,
-      entries,
-      updatedAt,
-      errorMessage,
-      refreshWithLoading,
-      ticket,
-      beginRun,
-      qualification,
-      pendingScore,
-      formOpen,
-      evaluateScore,
-      closeSubmission,
-      submitState,
-      submitMessage,
-      submit,
-    ],
-  );
-
-  return (
-    <RankingContext.Provider value={value}>{children}</RankingContext.Provider>
-  );
-}
-
-/**
- * Acesso ao ranking global. Fora de um `RankingProvider` devolve um objeto
- * inerte, para que o jogo continue funcionando mesmo sem a camada social.
- */
-export function useRanking(): RankingContextValue {
-  return useContext(RankingContext) ?? FALLBACK_VALUE;
+  return {
+    status,
+    entries,
+    updatedAt,
+    errorMessage,
+    refresh: refreshWithLoading,
+    ticket,
+    beginRun,
+    qualification,
+    pendingScore,
+    formOpen,
+    evaluateScore,
+    closeSubmission,
+    submitState,
+    submitMessage,
+    submit,
+  };
 }
