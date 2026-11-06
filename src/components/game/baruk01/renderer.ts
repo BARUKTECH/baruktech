@@ -1,7 +1,14 @@
 import { BarukEngine, WORLD, type Gate } from "./engine";
+import {
+  scenarios,
+  type ScenarioFrame,
+  type ScenarioTransition,
+} from "./scenarios";
 
 export type RenderOptions = {
   reducedMotion: boolean;
+  /** Estado da transição entre cenários. */
+  scenario: ScenarioTransition;
 };
 
 const VIOLET = "#793cff";
@@ -12,11 +19,6 @@ const clamp01 = (value: number) => Math.min(1, Math.max(0, value));
 const mod = (value: number, total: number) => {
   if (total <= 0) return 0;
   return ((value % total) + total) % total;
-};
-
-const hash = (value: number) => {
-  const x = Math.sin(value * 127.1 + 311.7) * 43758.5453;
-  return x - Math.floor(x);
 };
 
 const roundedPath = (
@@ -53,7 +55,7 @@ export function drawFrame(
     );
   }
 
-  drawBackdrop(ctx, engine, options);
+  drawScenarios(ctx, engine, options);
   drawGates(ctx, engine, options);
   drawParticles(ctx, engine);
   drawRobot(ctx, engine, options);
@@ -62,168 +64,46 @@ export function drawFrame(
   drawForeground(ctx, engine, options);
 }
 
-function drawBackdrop(
+/**
+ * Camada de fundo: delega ao cenário ativo.
+ *
+ * Durante uma troca de cenário o cenário de destino é desenhado por cima do
+ * de origem com transparência crescente (crossfade). A camada é puramente
+ * visual — a física, os portais e a pontuação não são afetados.
+ */
+function drawScenarios(
   ctx: CanvasRenderingContext2D,
   engine: BarukEngine,
   options: RenderOptions,
 ) {
-  const { width, height, time, distance } = engine;
-  const horizon = height - WORLD.ground;
-  const motion = options.reducedMotion ? 0 : time;
+  const { from, to, blend } = options.scenario;
+  const origin = scenarios[from] ?? scenarios[0];
+  const target = scenarios[to] ?? scenarios[0];
 
-  const base = ctx.createLinearGradient(0, 0, 0, height);
-  base.addColorStop(0, "#07080d");
-  base.addColorStop(0.45, "#0a0c16");
-  base.addColorStop(0.8, "#0c0f1b");
-  base.addColorStop(1, "#07080d");
-  ctx.fillStyle = base;
-  ctx.fillRect(0, 0, width, height);
+  const frame: ScenarioFrame = {
+    ctx,
+    width: engine.width,
+    height: engine.height,
+    horizon: engine.height - WORLD.ground,
+    distance: engine.distance,
+    time: engine.time,
+    speed: engine.speed,
+    score: engine.score,
+    reducedMotion: options.reducedMotion,
+  };
 
-  ctx.save();
-  ctx.globalCompositeOperation = "lighter";
-  const auroraOne = ctx.createRadialGradient(
-    width * 0.72 + Math.sin(motion * 0.24) * 22,
-    height * 0.24,
-    0,
-    width * 0.72,
-    height * 0.24,
-    height * 0.7,
-  );
-  auroraOne.addColorStop(0, "rgba(121,0,255,0.16)");
-  auroraOne.addColorStop(0.55, "rgba(121,0,255,0.05)");
-  auroraOne.addColorStop(1, "rgba(121,0,255,0)");
-  ctx.fillStyle = auroraOne;
-  ctx.fillRect(0, 0, width, height);
+  origin.draw(frame);
 
-  const auroraTwo = ctx.createRadialGradient(
-    width * 0.22,
-    horizon * 0.82 + Math.cos(motion * 0.2) * 18,
-    0,
-    width * 0.22,
-    horizon * 0.82,
-    height * 0.66,
-  );
-  auroraTwo.addColorStop(0, "rgba(8,123,255,0.12)");
-  auroraTwo.addColorStop(1, "rgba(8,123,255,0)");
-  ctx.fillStyle = auroraTwo;
-  ctx.fillRect(0, 0, width, height);
-  ctx.restore();
-
-  // Stars
-  for (let index = 0; index < 52; index += 1) {
-    const starX = mod(
-      hash(index * 3.7) * width - distance * 0.05 * (0.35 + hash(index * 1.1)),
-      width,
-    );
-    const starY = hash(index * 1.9) * horizon * 0.82;
-    const twinkle = options.reducedMotion
-      ? 0.7
-      : 0.6 + Math.sin(time * 1.6 + index * 1.7) * 0.35;
-    const alpha = (0.12 + hash(index * 2.7) * 0.38) * twinkle;
-    const size = hash(index * 4.3) > 0.82 ? 1.6 : 0.9;
-    ctx.fillStyle = `rgba(196, 212, 255, ${alpha.toFixed(3)})`;
-    ctx.fillRect(starX, starY, size, size);
-  }
-
-  // Distant towers
-  const towerSpacing = Math.max(110, width / 11);
-  for (let index = 0; index < 20; index += 1) {
-    const towerWidth = 34 + hash(index * 5.3) * 76;
-    const towerHeight = 42 + hash(index * 7.1) * 168;
-    const towerX =
-      mod(
-        index * towerSpacing - distance * 0.18 + hash(index * 2.3) * 160,
-        width + 260,
-      ) - 130;
-    const towerY = horizon - towerHeight;
-
-    const towerFill = ctx.createLinearGradient(
-      towerX,
-      towerY,
-      towerX,
-      horizon,
-    );
-    towerFill.addColorStop(0, "rgba(20, 24, 40, 0.95)");
-    towerFill.addColorStop(1, "rgba(7, 8, 13, 0.95)");
-    ctx.fillStyle = towerFill;
-    ctx.fillRect(towerX, towerY, towerWidth, towerHeight);
-
-    ctx.fillStyle = "rgba(167, 139, 250, 0.16)";
-    ctx.fillRect(towerX, towerY, towerWidth, 1.5);
-
-    if (hash(index * 9.7) > 0.45) {
-      ctx.fillStyle = "rgba(102, 224, 255, 0.32)";
-      ctx.fillRect(towerX + towerWidth * 0.28, towerY + 12, 2, 2);
-      ctx.fillStyle = "rgba(167, 139, 250, 0.26)";
-      ctx.fillRect(towerX + towerWidth * 0.62, towerY + 26, 2, 2);
-    }
-  }
-
-  // Perspective grid
-  ctx.save();
-  ctx.strokeStyle = "rgba(245, 246, 250, 0.045)";
-  ctx.lineWidth = 1;
-  const columnSpacing = 86;
-  const offset = mod(distance * 0.14, columnSpacing);
-  for (let x = -columnSpacing + offset; x < width; x += columnSpacing) {
-    ctx.beginPath();
-    ctx.moveTo(x, horizon - 140);
-    ctx.lineTo(x, horizon);
-    ctx.stroke();
-  }
-  ctx.strokeStyle = "rgba(245, 246, 250, 0.035)";
-  for (let index = 1; index <= 3; index += 1) {
-    const lineY = horizon - index * index * 16;
-    ctx.beginPath();
-    ctx.moveTo(0, lineY);
-    ctx.lineTo(width, lineY);
-    ctx.stroke();
-  }
-  ctx.restore();
-
-  // Speed streaks
-  if (
-    !options.reducedMotion &&
-    (engine.phase === "playing" || engine.phase === "over")
-  ) {
+  // O destino é desenhado por cima do origem com transparência crescente.
+  // Quando `blend` chega a 1 ele cobre o cenário anterior por completo.
+  if (from !== to) {
     ctx.save();
-    ctx.fillStyle = "rgba(167, 139, 250, 0.1)";
-    for (let index = 0; index < 7; index += 1) {
-      const streakX = mod(
-        hash(index * 11.3) * width - distance * 1.4,
-        width + 140,
-      );
-      const streakY = 40 + hash(index * 13.7) * (horizon - 100);
-      const streakLength = 34 + hash(index * 6.1) * 96;
-      ctx.fillRect(streakX, streakY, streakLength, 1);
-    }
+    ctx.globalAlpha = blend;
+    target.draw(frame);
     ctx.restore();
   }
-
-  // Ground
-  const groundFill = ctx.createLinearGradient(0, horizon, 0, height);
-  groundFill.addColorStop(0, "#0b0e18");
-  groundFill.addColorStop(0.35, "#080a11");
-  groundFill.addColorStop(1, "#040509");
-  ctx.fillStyle = groundFill;
-  ctx.fillRect(0, horizon, width, WORLD.ground);
-
-  const groundLine = ctx.createLinearGradient(0, 0, width, 0);
-  groundLine.addColorStop(0, "rgba(121, 60, 255, 0.55)");
-  groundLine.addColorStop(0.45, "rgba(102, 224, 255, 0.55)");
-  groundLine.addColorStop(1, "rgba(39, 120, 255, 0.5)");
-  ctx.shadowColor = "rgba(102, 224, 255, 0.6)";
-  ctx.shadowBlur = 10;
-  ctx.fillStyle = groundLine;
-  ctx.fillRect(0, horizon - 1, width, 1.6);
-  ctx.shadowBlur = 0;
-
-  ctx.fillStyle = "rgba(245, 246, 250, 0.07)";
-  const dashOffset = mod(distance * 0.9, 110);
-  for (let x = -110 + dashOffset; x < width + 110; x += 110) {
-    ctx.fillRect(x, horizon + 9, 28, 1.4);
-  }
 }
+
 
 function drawGates(
   ctx: CanvasRenderingContext2D,
@@ -304,6 +184,11 @@ function drawGateColumn(
   ctx.strokeStyle = "rgba(245, 246, 250, 0.055)";
   ctx.lineWidth = 1;
   ctx.strokeRect(x + 0.5, y + 0.5, width - 1, height - 1);
+
+  // Borda clara na face externa: separa a coluna do cenário diurno e evita
+  // que o portal pareça um buraco no céu.
+  ctx.fillStyle = "rgba(226, 240, 255, 0.3)";
+  ctx.fillRect(x, y, 1.4, height);
 
   // Inner energy seam facing the play area
   const seamX = x + width - 8;
@@ -430,6 +315,19 @@ function drawRobot(
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(rotation);
+
+  // Sombra de contato: garante que a unidade continue legível sobre
+  // cenários diurnos claros sem depender da cor do fundo.
+  ctx.save();
+  const shade = ctx.createRadialGradient(0, 6, 2, 0, 6, 52);
+  shade.addColorStop(0, "rgba(4, 8, 18, 0.42)");
+  shade.addColorStop(0.55, "rgba(4, 8, 18, 0.18)");
+  shade.addColorStop(1, "rgba(4, 8, 18, 0)");
+  ctx.fillStyle = shade;
+  ctx.beginPath();
+  ctx.ellipse(0, 6, 52, 50, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
 
   // Thruster glow
   ctx.save();
@@ -671,7 +569,11 @@ function drawForeground(
 ) {
   const { width, height, flash } = engine;
 
-  // Vignette
+  // A vinheta se adapta ao cenário: cenas diurnas recebem uma versão leve
+  // para não escurecer o dia, mantendo o foco no centro da cena.
+  const active = scenarios[options.scenario.to] ?? scenarios[0];
+  const vignetteStrength = active.vignette ?? 0.6;
+
   const vignette = ctx.createRadialGradient(
     width / 2,
     height * 0.48,
@@ -681,13 +583,13 @@ function drawForeground(
     Math.max(width, height) * 0.78,
   );
   vignette.addColorStop(0, "rgba(4, 5, 9, 0)");
-  vignette.addColorStop(0.72, "rgba(4, 5, 9, 0.18)");
-  vignette.addColorStop(1, "rgba(4, 5, 9, 0.62)");
+  vignette.addColorStop(0.72, `rgba(4, 5, 9, ${(vignetteStrength * 0.29).toFixed(3)})`);
+  vignette.addColorStop(1, `rgba(4, 5, 9, ${vignetteStrength.toFixed(3)})`);
   ctx.fillStyle = vignette;
   ctx.fillRect(0, 0, width, height);
 
   // Scanlines
-  ctx.fillStyle = "rgba(0, 0, 0, 0.09)";
+  ctx.fillStyle = `rgba(0, 0, 0, ${(vignetteStrength * 0.15).toFixed(3)})`;
   for (let lineY = 0; lineY < height; lineY += 6) {
     ctx.fillRect(0, lineY, width, 1);
   }
@@ -709,7 +611,7 @@ function drawForeground(
   }
 
   if (options.reducedMotion) {
-    ctx.fillStyle = "rgba(8, 9, 13, 0.12)";
+    ctx.fillStyle = `rgba(8, 9, 13, ${(vignetteStrength * 0.2).toFixed(3)})`;
     ctx.fillRect(0, 0, width, height);
   }
 }

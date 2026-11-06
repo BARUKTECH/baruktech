@@ -15,6 +15,7 @@ import type { ReactNode } from "react";
 import { BarukEngine, WORLD, type Phase } from "./baruk01/engine";
 import { drawFrame } from "./baruk01/renderer";
 import { GameAudio } from "./baruk01/audio";
+import { ScenarioDirector, scenarios } from "./baruk01/scenarios";
 import {
   readSoundPreference,
   readStoredBest,
@@ -73,6 +74,7 @@ export function Baruk01Game({
   const [muted, setMuted] = useState(readSoundPreference);
   const [announcement, setAnnouncement] = useState("");
   const [qualified, setQualified] = useState(false);
+  const [scenarioName, setScenarioName] = useState(scenarios[0].name);
   const prefersReducedMotion = useReducedMotion();
   const ranking = useRanking();
 
@@ -84,6 +86,8 @@ export function Baruk01Game({
   const reduceRef = useRef(false);
   const finishHandlerRef = useRef(onRunFinish);
   const rankingRef = useRef(ranking);
+  const directorRef = useRef<ScenarioDirector | null>(null);
+  const scenarioIndexRef = useRef(0);
 
   useEffect(() => {
     finishHandlerRef.current = onRunFinish;
@@ -110,6 +114,10 @@ export function Baruk01Game({
     const engine = new BarukEngine();
     engine.reducedMotion = reduceRef.current;
     engineRef.current = engine;
+
+    // Diretor de cenários: controla apenas a camada visual de fundo.
+    const director = new ScenarioDirector();
+    directorRef.current = director;
 
     const audio = new GameAudio();
     audio.enabled = !mutedRef.current;
@@ -192,6 +200,14 @@ export function Baruk01Game({
 
       engine.update(delta);
 
+      // Cenário acompanha a pontuação. A troca é apenas visual e não
+      // interfere na física, nos portais, nas colisões ou na pontuação.
+      director.update(engine.score, delta);
+      if (director.to !== scenarioIndexRef.current) {
+        scenarioIndexRef.current = director.to;
+        setScenarioName(scenarios[director.to]?.name ?? "");
+      }
+
       while (engine.events.length > 0) {
         const event = engine.events.shift();
         if (event === "flap") audio.play("flap");
@@ -254,10 +270,29 @@ export function Baruk01Game({
 
       drawFrame(ctx, engine, {
         reducedMotion: reduceRef.current,
+        scenario: director.transition,
       });
     };
 
     frame = window.requestAnimationFrame(loop);
+
+    // Gancho de depuração: existe apenas em desenvolvimento e serve para o
+    // QA visual percorrer os cenários rapidamente. Não é publicado em
+    // produção e não altera a física, apenas a pontuação exibida.
+    if (process.env.NODE_ENV !== "production") {
+      (window as unknown as { __roboBird?: unknown }).__roboBird = {
+        setScore: (value: number) => {
+          engine.score = Math.max(0, Math.trunc(value));
+        },
+        getState: () => ({
+          score: engine.score,
+          phase: engine.phase,
+          scenario: scenarios[director.to]?.name ?? "",
+          scenarioIndex: director.to,
+          blend: director.blend,
+        }),
+      };
+    }
 
     return () => {
       window.cancelAnimationFrame(frame);
@@ -272,6 +307,10 @@ export function Baruk01Game({
       audio.dispose();
       engineRef.current = null;
       audioRef.current = null;
+      directorRef.current = null;
+      if (process.env.NODE_ENV !== "production") {
+        delete (window as unknown as { __roboBird?: unknown }).__roboBird;
+      }
     };
   }, []);
 
@@ -298,6 +337,10 @@ export function Baruk01Game({
     setScore(0);
     setIsNewBest(false);
     setQualified(false);
+    // Nova partida começa no primeiro cenário.
+    directorRef.current?.reset();
+    scenarioIndexRef.current = 0;
+    setScenarioName(scenarios[0].name);
     // Solicita o ticket da partida junto ao ranking global (best-effort).
     rankingRef.current.beginRun();
     setAnnouncement(
@@ -347,6 +390,10 @@ export function Baruk01Game({
     scoreRef.current = 0;
     setScore(0);
     setIsNewBest(false);
+    setQualified(false);
+    directorRef.current?.reset();
+    scenarioIndexRef.current = 0;
+    setScenarioName(scenarios[0].name);
     setAnnouncement("");
   }, []);
 
@@ -687,6 +734,12 @@ export function Baruk01Game({
             Dificuldade progressiva
           </span>
           <span className="hidden text-cyan/80 lg:inline">7 cenários</span>
+          <span
+            data-scenario-name={scenarioName}
+            className="text-cyan/90"
+          >
+            {scenarioName}
+          </span>
         </div>
         <span>
           Recorde local · {best > 0 ? `${best} pts` : "sem registro"}
