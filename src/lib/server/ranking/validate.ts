@@ -101,8 +101,11 @@ export const validateScore = (
     return { valid: false, reason: "Pontuacao invalida." };
   }
   const value = Math.trunc(score);
-  if (value < 0) {
-    return { valid: false, reason: "Pontuacao invalida." };
+  if (value < 1) {
+    return {
+      valid: false,
+      reason: "Pontuacao invalida. E preciso marcar pelo menos um ponto.",
+    };
   }
   if (value > 100000) {
     return { valid: false, reason: "Pontuacao fora do limite permitido." };

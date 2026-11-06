@@ -144,6 +144,11 @@ export const checkEligibility = async (
   database: D1DatabaseLike,
   score: number,
 ): Promise<{ qualifies: boolean; position: number | null; threshold: number | null }> => {
+  // Uma partida sem pontos nao entra no ranking.
+  if (score < 1) {
+    return { qualifies: false, position: null, threshold: null };
+  }
+
   const statement = database
     .prepare(
       `SELECT score

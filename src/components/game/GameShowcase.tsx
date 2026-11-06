@@ -62,7 +62,7 @@ export function GameShowcase({
 
           <p className="mt-5 max-w-xl text-pretty text-sm leading-6 text-muted sm:text-base sm:leading-7">
             Pilot a unidade pelo vão das comportas de energia e atravesse sete
-            cenários diurnos — da praia tropical à megacidade neon. A
+            cenários diurnos — da praia tropical às montanhas sobre o lago. A
             velocidade cresce a cada ponto e o top 7 global espera o seu
             nome.
           </p>
