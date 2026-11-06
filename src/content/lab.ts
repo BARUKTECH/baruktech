@@ -1,22 +1,23 @@
 export const labExperiment = {
-  code: "BARUK-01",
-  name: "Flight Challenge",
-  stage: "Fase 04 / jogável",
-  status: "Protótipo jogável",
+  code: "ROBÔ BIRD",
+  name: "#BARUKTECH",
+  stage: "Fase 05 / jogo online",
+  status: "Jogo online",
   summary:
-    "Um robô de armadura grafite, detalhes em violeta e azul e um visor feito para ler o campo. O primeiro desafio do laboratório já voa: Canvas 2D, física própria e dificuldade que cresce a cada comporta — sem engine pesada, sem atalhos.",
+    "Um robô de armadura grafite, detalhes em violeta e azul e um visor feito para ler o campo. O primeiro jogo da BARUKTECH já voa por sete cenários diurnos: Canvas 2D, física própria, trilha sonora procedural e dificuldade que cresce a cada comporta — sem engine pesada, sem atalhos.",
   specs: [
-    { label: "Unidade", value: "BARUK-01" },
-    { label: "Classe", value: "Experimental" },
+    { label: "Unidade", value: "ROBÔ BIRD" },
+    { label: "Classe", value: "Jogo online" },
     { label: "Controles", value: "Teclado + toque" },
-    { label: "Recorde", value: "Salvo localmente" },
-    { label: "Áudio", value: "Opcional" },
+    { label: "Recorde", value: "Local + TOP 7 global" },
+    { label: "Áudio", value: "Música + efeitos" },
     { label: "Motor", value: "Canvas 2D" },
   ],
   systems: [
     "Física própria, sem engine externa",
+    "Sete cenários diurnos com parallax",
     "Dificuldade progressiva por sessão",
-    "Recorde persistido no navegador",
+    "Ranking global TOP 7 compartilhado",
     "Interface responsiva e acessível",
   ],
   hud: [

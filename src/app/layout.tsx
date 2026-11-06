@@ -37,6 +37,9 @@ export const metadata: Metadata = {
     "tecnologia",
     "educação",
     "inovação",
+    "ROBÔ BIRD",
+    "jogo online",
+    "ranking global",
   ],
   category: "technology",
   openGraph: {

@@ -1,10 +1,37 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { Menu, X } from "lucide-react";
 import { siteConfig } from "@/content/site";
 import { Logo } from "@/components/ui/Logo";
 import { WhatsAppButton } from "@/components/ui/WhatsAppButton";
+
+/** Rotas internas usam `next/link`; âncoras continuam como `<a>` puro. */
+function NavLink({
+  href,
+  className,
+  children,
+  onClick,
+}: {
+  href: string;
+  className?: string;
+  children: React.ReactNode;
+  onClick?: () => void;
+}) {
+  if (href.startsWith("/")) {
+    return (
+      <Link href={href} className={className} onClick={onClick}>
+        {children}
+      </Link>
+    );
+  }
+  return (
+    <a href={href} className={className} onClick={onClick}>
+      {children}
+    </a>
+  );
+}
 
 export function Header() {
   const [scrolled, setScrolled] = useState(false);
@@ -68,7 +95,7 @@ export function Header() {
             className="hidden items-center gap-7 lg:flex"
           >
             {siteConfig.nav.map((item) => (
-              <a
+              <NavLink
                 key={item.href}
                 href={item.href}
                 className="group relative font-mono text-[9px] uppercase tracking-[0.2em] text-muted transition-colors duration-300 hover:text-ink"
@@ -78,7 +105,7 @@ export function Header() {
                   aria-hidden="true"
                   className="absolute -bottom-1.5 left-0 h-px w-0 bg-gradient-to-r from-violet via-blue to-cyan transition-all duration-300 group-hover:w-full"
                 />
-              </a>
+              </NavLink>
             ))}
           </nav>
 
@@ -132,7 +159,7 @@ export function Header() {
               <ul className="mt-5">
                 {siteConfig.mobileNav.map((item, index) => (
                   <li key={item.href} className="border-b border-white/[0.06]">
-                    <a
+                    <NavLink
                       href={item.href}
                       onClick={closeMenu}
                       className="mobile-menu-link flex items-baseline gap-4 py-3 font-display text-[clamp(1.9rem,8.5vw,2.7rem)] font-medium leading-none tracking-[-0.045em] text-muted"
@@ -141,7 +168,7 @@ export function Header() {
                         {String(index + 1).padStart(2, "0")}
                       </span>
                       {item.label}
-                    </a>
+                    </NavLink>
                   </li>
                 ))}
               </ul>

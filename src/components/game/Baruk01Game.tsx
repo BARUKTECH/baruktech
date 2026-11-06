@@ -7,6 +7,7 @@ import {
   Pause,
   Play,
   RotateCcw,
+  Trophy,
   Volume2,
   VolumeX,
 } from "lucide-react";
@@ -14,28 +15,14 @@ import type { ReactNode } from "react";
 import { BarukEngine, WORLD, type Phase } from "./baruk01/engine";
 import { drawFrame } from "./baruk01/renderer";
 import { GameAudio } from "./baruk01/audio";
-
-const BEST_KEY = "baruk01:best";
-const SOUND_KEY = "baruk01:sound";
-
-const readStoredBest = () => {
-  if (typeof window === "undefined") return 0;
-  try {
-    const value = Number(window.localStorage.getItem(BEST_KEY) ?? "0");
-    return Number.isFinite(value) && value > 0 ? value : 0;
-  } catch {
-    return 0;
-  }
-};
-
-const readSoundPreference = () => {
-  if (typeof window === "undefined") return true;
-  try {
-    return window.localStorage.getItem(SOUND_KEY) !== "on";
-  } catch {
-    return true;
-  }
-};
+import {
+  readSoundPreference,
+  readStoredBest,
+  writeSoundPreference,
+  writeStoredBest,
+} from "./baruk01/storage";
+import { useRanking } from "./ranking/RankingProvider";
+import { requestRankingFocus } from "./ranking/events";
 
 const statusLabels: Record<Phase, string> = {
   idle: "Pronto",
@@ -59,7 +46,20 @@ function Kbd({ children }: { children: ReactNode }) {
   );
 }
 
-export function Baruk01Game() {
+export type Baruk01GameProps = {
+  /**
+   * Incrementado pelo componente pai para iniciar uma partida programática
+   * (usado pelo botão "Jogar agora" da apresentação).
+   */
+  startSignal?: number;
+  /** Notificado quando uma partida termina, com a pontuação final. */
+  onRunFinish?: (score: number) => void;
+};
+
+export function Baruk01Game({
+  startSignal = 0,
+  onRunFinish,
+}: Baruk01GameProps = {}) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const surfaceRef = useRef<HTMLDivElement>(null);
   const sectionRef = useRef<HTMLElement>(null);
@@ -72,7 +72,9 @@ export function Baruk01Game() {
   const [isNewBest, setIsNewBest] = useState(false);
   const [muted, setMuted] = useState(readSoundPreference);
   const [announcement, setAnnouncement] = useState("");
+  const [qualified, setQualified] = useState(false);
   const prefersReducedMotion = useReducedMotion();
+  const ranking = useRanking();
 
   const bestRef = useRef(best);
   const mutedRef = useRef(muted);
@@ -80,6 +82,16 @@ export function Baruk01Game() {
   const phaseRef = useRef<Phase>("idle");
   const bestTimerRef = useRef<number | null>(null);
   const reduceRef = useRef(false);
+  const finishHandlerRef = useRef(onRunFinish);
+  const rankingRef = useRef(ranking);
+
+  useEffect(() => {
+    finishHandlerRef.current = onRunFinish;
+  }, [onRunFinish]);
+
+  useEffect(() => {
+    rankingRef.current = ranking;
+  }, [ranking]);
 
   useEffect(() => {
     reduceRef.current = Boolean(prefersReducedMotion);
@@ -201,6 +213,7 @@ export function Baruk01Game() {
         if (nextPhase === "over") {
           const finalScore = engine.score;
           const previousBest = bestRef.current;
+          setQualified(false);
 
           if (finalScore > previousBest) {
             bestRef.current = finalScore;
@@ -209,11 +222,7 @@ export function Baruk01Game() {
             setAnnouncement(
               `Fim de voo. ${finalScore} pontos. Novo recorde salvo neste navegador.`,
             );
-            try {
-              window.localStorage.setItem(BEST_KEY, String(finalScore));
-            } catch {
-              // Ignore unavailable storage.
-            }
+            writeStoredBest(finalScore);
             if (bestTimerRef.current) {
               window.clearTimeout(bestTimerRef.current);
             }
@@ -227,6 +236,19 @@ export function Baruk01Game() {
               `Fim de voo. ${finalScore} pontos. Recorde ${previousBest}.`,
             );
           }
+
+          finishHandlerRef.current?.(finalScore);
+
+          // Verificação de elegibilidade no TOP 7 global. Nunca bloqueia a
+          // partida: qualquer falha apenas mantém o ranking inacessível.
+          void rankingRef.current
+            .evaluateScore(finalScore)
+            .then((result) => {
+              if (result?.qualifies) setQualified(true);
+            })
+            .catch(() => {
+              // Ranking indisponível: o jogo segue normalmente.
+            });
         }
       }
 
@@ -275,10 +297,22 @@ export function Baruk01Game() {
     setPhase("playing");
     setScore(0);
     setIsNewBest(false);
+    setQualified(false);
+    // Solicita o ticket da partida junto ao ranking global (best-effort).
+    rankingRef.current.beginRun();
     setAnnouncement(
       "Voo iniciado. Use espaço, seta para cima ou toque para subir.",
     );
   }, []);
+
+  // Início programático (botão "Jogar agora" da apresentação).
+  const startSignalRef = useRef(startSignal);
+  useEffect(() => {
+    if (startSignal === startSignalRef.current) return;
+    startSignalRef.current = startSignal;
+    if (startSignal <= 0) return;
+    startRun();
+  }, [startSignal, startRun]);
 
   const flap = useCallback(() => {
     audioRef.current?.unlock();
@@ -330,11 +364,11 @@ export function Baruk01Game() {
       }
     }
 
-    try {
-      window.localStorage.setItem(SOUND_KEY, nextMuted ? "off" : "on");
-    } catch {
-      // Ignore unavailable storage.
-    }
+    writeSoundPreference(nextMuted);
+  }, []);
+
+  const focusRankingPanel = useCallback(() => {
+    requestRankingFocus();
   }, []);
 
   const handleSurfacePointerDown = useCallback(
@@ -380,13 +414,14 @@ export function Baruk01Game() {
       <div className="flex flex-col gap-3 border-b border-white/[0.07] px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
         <div>
           <p className="font-mono text-[8px] uppercase tracking-[0.24em] text-violet-soft">
-            Experimento 01 · jogável
+            Jogo online · experiência 01
           </p>
           <h3
             id="baruk-01-title"
             className="mt-1 font-display text-lg tracking-[-0.02em] text-ink sm:text-xl"
           >
-            BARUK-01 <span className="text-muted">/ Flight Challenge</span>
+            ROBÔ BIRD{" "}
+            <span className="text-gradient">#BARUKTECH</span>
           </h3>
         </div>
 
@@ -454,7 +489,7 @@ export function Baruk01Game() {
           ref={surfaceRef}
           role="group"
           tabIndex={0}
-          aria-label="Área do jogo BARUK-01. Use espaço, seta para cima ou W para subir. P para pausar."
+          aria-label="Área do jogo ROBÔ BIRD #BARUKTECH. Use espaço, seta para cima ou W para subir. P para pausar."
           onPointerDown={handleSurfacePointerDown}
           onKeyDown={handleSurfaceKeyDown}
           className="absolute inset-0 z-0 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-violet-soft/70"
@@ -473,11 +508,12 @@ export function Baruk01Game() {
                 Unidade pronta · protocolo 01
               </p>
               <h4 className="mt-2 font-display text-[clamp(1.6rem,4vw,2.5rem)] leading-none tracking-[-0.035em] text-ink">
-                Flight Challenge
+                ROBÔ BIRD
               </h4>
               <p className="mx-auto mt-3 max-w-sm text-pretty text-xs leading-5 text-muted sm:text-sm sm:leading-6">
-                Guie o BARUK-01 pelas comportas de energia. Um toque para subir,
-                outro para corrigir. A velocidade aumenta a cada ponto.
+                Guie a unidade pelas comportas de energia. Um toque para subir,
+                outro para corrigir. A velocidade aumenta a cada ponto e o
+                cenário muda com você.
               </p>
               <div className="mt-4 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 font-mono text-[8px] uppercase tracking-[0.16em] text-muted/80">
                 <span className="flex items-center gap-1.5">
@@ -575,6 +611,22 @@ export function Baruk01Game() {
                 </p>
               )}
 
+              {qualified && (
+                <div className="mx-auto mt-3 max-w-[19rem] border border-cyan/30 bg-cyan/[0.07] px-3 py-2.5">
+                  <p className="flex items-center justify-center gap-2 font-mono text-[8px] uppercase tracking-[0.16em] text-cyan">
+                    <Trophy size={11} strokeWidth={1.9} aria-hidden="true" />
+                    Você entrou no top 7 global
+                  </p>
+                  <button
+                    type="button"
+                    onClick={focusRankingPanel}
+                    className="mt-2 w-full font-mono text-[8px] uppercase tracking-[0.16em] text-ink underline-offset-4 transition-colors hover:text-cyan hover:underline"
+                  >
+                    Escolher meu nome de piloto
+                  </button>
+                </div>
+              )}
+
               <dl className="mx-auto mt-4 flex max-w-[15rem] items-center justify-center gap-8">
                 <div>
                   <dt className="font-mono text-[7px] uppercase tracking-[0.2em] text-muted/80">
@@ -634,6 +686,7 @@ export function Baruk01Game() {
           <span className="hidden text-violet-soft/80 md:inline">
             Dificuldade progressiva
           </span>
+          <span className="hidden text-cyan/80 lg:inline">7 cenários</span>
         </div>
         <span>
           Recorde local · {best > 0 ? `${best} pts` : "sem registro"}

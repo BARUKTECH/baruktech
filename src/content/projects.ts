@@ -51,19 +51,19 @@ export const featuredProjects: readonly Project[] = [
     visual: "learning",
   },
   {
-    slug: "baruk-01",
+    slug: "robo-bird",
     index: "03",
-    name: "BARUK-01",
-    kind: "Experimento jogável",
+    name: "ROBÔ BIRD #BARUKTECH",
+    kind: "Jogo online",
     year: "2026",
     status: "Em desenvolvimento",
     summary:
       "O primeiro personagem do laboratório e o primeiro jogo publicado aqui.",
     description:
-      "Um desafio de voo em Canvas 2D, com controles de teclado e toque, dificuldade progressiva e recorde salvo localmente.",
-    tags: ["Canvas 2D", "Web Audio", "Jogo"],
+      "Um voo em Canvas 2D por sete cenários diurnos, com controles de teclado e toque, trilha sonora procedural, dificuldade progressiva e ranking global TOP 7.",
+    tags: ["Canvas 2D", "Web Audio", "Ranking global"],
     tone: "cyan",
     visual: "unit",
-    href: "#laboratorio",
+    href: "/robo-bird",
   },
 ];

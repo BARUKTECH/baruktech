@@ -1,6 +1,6 @@
 import { ArrowDown } from "lucide-react";
 import { labExperiment } from "@/content/lab";
-import { Baruk01Player } from "@/components/game/Baruk01Player";
+import { RoBoBirdExperience } from "@/components/game/RoBoBirdExperience";
 import { LabConsole } from "@/components/visual/LabConsole";
 import { Reveal } from "@/components/ui/Reveal";
 import { SectionHeading } from "@/components/ui/SectionHeading";
@@ -25,7 +25,7 @@ export function Lab() {
               <SectionLabel index="04">Laboratório</SectionLabel>
               <SectionHeading className="mt-8">
                 Primeiro experimento:{" "}
-                <span className="text-gradient">BARUK-01.</span>
+                <span className="text-gradient">ROBÔ BIRD.</span>
               </SectionHeading>
               <p className="mt-6 max-w-xl text-pretty text-sm leading-7 text-muted sm:text-base sm:leading-8">
                 {labExperiment.summary}
@@ -93,7 +93,7 @@ export function Lab() {
         </div>
 
         <Reveal delay={0.08}>
-          <Baruk01Player />
+          <RoBoBirdExperience />
         </Reveal>
       </div>
     </section>

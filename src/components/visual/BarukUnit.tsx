@@ -4,7 +4,7 @@ type BarukUnitProps = {
 };
 
 /**
- * BARUK-01 — desenho original da unidade.
+ * ROBÔ BIRD — desenho original da unidade.
  * Armadura grafite, detalhes em violeta/azul e visor técnico.
  */
 export function BarukUnit({ className, idPrefix = "baruk" }: BarukUnitProps) {

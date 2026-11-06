@@ -1,4 +1,5 @@
 import { ArrowUpRight } from "lucide-react";
+import Link from "next/link";
 import { featuredProjects } from "@/content/projects";
 import { ProjectVisual } from "@/components/visual/ProjectVisual";
 import { Reveal } from "@/components/ui/Reveal";
@@ -96,7 +97,7 @@ export function FeaturedProjects() {
                       </span>
 
                       {project.href ? (
-                        <a
+                        <Link
                           href={project.href}
                           className="group/link inline-flex items-center gap-1.5 font-mono text-[8px] uppercase tracking-[0.18em] text-ink transition-colors hover:text-violet-soft"
                         >
@@ -107,7 +108,7 @@ export function FeaturedProjects() {
                             aria-hidden="true"
                             className="transition-transform duration-300 group-hover/link:-translate-y-0.5 group-hover/link:translate-x-0.5"
                           />
-                        </a>
+                        </Link>
                       ) : (
                         <span className="font-mono text-[8px] uppercase tracking-[0.18em] text-muted/80">
                           Estudo conceitual

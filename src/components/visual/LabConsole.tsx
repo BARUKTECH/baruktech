@@ -103,7 +103,7 @@ export function LabConsole() {
 
           <div className="mt-5 flex items-center justify-between gap-4 border-t border-white/[0.06] pt-4">
             <span className="font-mono text-[8px] uppercase tracking-[0.2em] text-muted/80">
-              {labExperiment.code} · Flight Challenge
+              {labExperiment.code} {labExperiment.name}
             </span>
             <span className="rounded-full border border-violet/30 bg-violet/10 px-2.5 py-1 font-mono text-[7px] uppercase tracking-[0.18em] text-violet-soft">
               {labExperiment.status}

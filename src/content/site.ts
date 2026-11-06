@@ -8,6 +8,7 @@ export const siteConfig = {
     { label: "Serviços", href: "#servicos" },
     { label: "Diferenciais", href: "#diferenciais" },
     { label: "Ecossistema", href: "#ecossistema" },
+    { label: "Jogo", href: "/robo-bird" },
     { label: "Contato", href: "#contato" },
   ],
   mobileNav: [
@@ -16,6 +17,7 @@ export const siteConfig = {
     { label: "Diferenciais", href: "#diferenciais" },
     { label: "Projetos", href: "#projetos" },
     { label: "Laboratório", href: "#laboratorio" },
+    { label: "Jogo", href: "/robo-bird" },
     { label: "Trajetória", href: "#trajetoria" },
     { label: "Serviços", href: "#servicos" },
     { label: "Educação", href: "#educacao" },
