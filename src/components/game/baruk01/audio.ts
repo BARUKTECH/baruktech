@@ -1,186 +1,176 @@
-type SoundName = "flap" | "score" | "hit" | "best";
+import { AudioGraph } from "./audio/graph";
+import { MusicEngine } from "./audio/music";
+import { SfxEngine, type SoundName } from "./audio/sfx";
 
-type WebkitWindow = Window & {
-  webkitAudioContext?: typeof AudioContext;
-};
+export type { SoundName };
 
 /**
- * Small synthesized sound layer. No audio files, no third-party library.
- * The context is only created after a user gesture (start / toggle).
+ * Fachada do sistema de audio do ROBÔ BIRD.
+ *
+ * Mantem a API publica original (`enabled`, `setEnabled`, `unlock`, `play`,
+ * `dispose`) e adiciona controle independente de musica, de efeitos e de
+ * volume geral.
+ *
+ * Regras:
+ * - o `AudioContext` so nasce depois de um gesto do usuario;
+ * - musica e efeitos tem barramentos separados;
+ * - um compressor no master evita picos de volume;
+ * - `dispose()` encerra o contexto e para o agendador da trilha.
  */
 export class GameAudio {
+  /** `false` desliga o sistema de audio por completo. */
   enabled = false;
 
-  private context: AudioContext | null = null;
-  private master: GainNode | null = null;
+  private readonly graph = new AudioGraph();
+  private readonly music: MusicEngine;
+  private readonly sfx: SfxEngine;
 
+  private musicEnabled = true;
+  private sfxEnabled = true;
+  private musicStarted = false;
+  private stateListenerAttached = false;
+
+  constructor() {
+    this.music = new MusicEngine(this.graph);
+    this.sfx = new SfxEngine(this.graph);
+  }
+
+  /** Liga ou desliga o sistema inteiro (compatibilidade com a API antiga). */
   setEnabled(enabled: boolean) {
     this.enabled = enabled;
     if (!enabled) {
-      void this.context?.suspend();
+      this.music.stop();
+      this.musicStarted = false;
+      void this.graph.suspend();
       return;
     }
     this.ensureContext();
   }
 
+  /** Deve ser chamado dentro de um gesto do usuario. */
   unlock() {
     if (!this.enabled) return;
-    this.ensureContext();
-    if (this.context?.state === "suspended") {
-      void this.context.resume();
+    const context = this.ensureContext();
+    if (!context) return;
+
+    if (context.state === "suspended") {
+      // `resume()` e assincrono: a trilha so pode comecar depois que o
+      // contexto realmente estiver rodando.
+      void context
+        .resume()
+        .then(() => this.syncMusicState())
+        .catch(() => {
+          // O navegador pode recusar o resume fora de um gesto.
+        });
+      return;
     }
+
+    this.syncMusicState();
   }
 
-  play(sound: SoundName) {
+  /** Toca um efeito. `intensity` (0 a 1) refina o timbre conforme a partida. */
+  play(sound: SoundName, intensity = 0) {
     if (!this.enabled) return;
     const context = this.ensureContext();
-    const master = this.master;
-    if (!context || !master || context.state !== "running") return;
+    if (!context || context.state !== "running") return;
+    if (!this.sfxEnabled) return;
+    this.sfx.play(sound, intensity);
+  }
 
-    const now = context.currentTime;
-
-    if (sound === "flap") {
-      this.tone(context, master, {
-        from: 310,
-        to: 540,
-        duration: 0.09,
-        type: "triangle",
-        volume: 0.09,
-        start: now,
-      });
+  setMusicEnabled(enabled: boolean) {
+    this.musicEnabled = enabled;
+    this.graph.setMusicEnabled(enabled);
+    if (!enabled) {
+      this.music.stop();
+      this.musicStarted = false;
       return;
     }
+    this.syncMusicState();
+  }
 
-    if (sound === "score") {
-      this.tone(context, master, {
-        from: 880,
-        to: 880,
-        duration: 0.1,
-        type: "sine",
-        volume: 0.07,
-        start: now,
-      });
-      this.tone(context, master, {
-        from: 1318,
-        to: 1318,
-        duration: 0.12,
-        type: "sine",
-        volume: 0.05,
-        start: now + 0.07,
-      });
-      return;
-    }
+  setSfxEnabled(enabled: boolean) {
+    this.sfxEnabled = enabled;
+    this.graph.setSfxEnabled(enabled);
+  }
 
-    if (sound === "hit") {
-      this.noise(context, master, now, 0.32, 0.22);
-      this.tone(context, master, {
-        from: 150,
-        to: 46,
-        duration: 0.4,
-        type: "sine",
-        volume: 0.16,
-        start: now,
-      });
-      return;
-    }
+  isMusicEnabled() {
+    return this.musicEnabled;
+  }
 
-    const notes = [523.25, 659.25, 783.99, 1046.5];
-    notes.forEach((frequency, index) => {
-      this.tone(context, master, {
-        from: frequency,
-        to: frequency,
-        duration: 0.16,
-        type: "triangle",
-        volume: 0.06,
-        start: now + index * 0.09,
-      });
-    });
+  isSfxEnabled() {
+    return this.sfxEnabled;
+  }
+
+  setVolume(value: number) {
+    this.graph.setVolume(value);
+  }
+
+  getVolume() {
+    return this.graph.getVolume();
+  }
+
+  /** Define o humor musical a partir do cenario ativo. */
+  setScenario(index: number) {
+    this.music.setMood(index);
+    this.syncMusicState();
+  }
+
+  /** Define a intensidade da musica conforme a pontuacao. */
+  setIntensity(value: number) {
+    this.music.setIntensity(value);
+  }
+
+  /** Inicia (ou mantem) a trilha sonora. */
+  startMusic() {
+    if (!this.enabled || !this.musicEnabled) return;
+    this.syncMusicState();
+  }
+
+  /** Estado do contexto de audio: `null` enquanto nenhum foi criado. */
+  getContextState(): AudioContextState | null {
+    return this.graph.getContext()?.state ?? null;
+  }
+
+  /** `true` quando o agendador da trilha esta ativo. */
+  isMusicRunning(): boolean {
+    return this.music.isRunning;
+  }
+
+  /** Pausa a trilha sonora sem encerrar o sistema de audio. */
+  stopMusic() {
+    this.music.stop();
+    this.musicStarted = false;
   }
 
   dispose() {
-    void this.context?.close();
-    this.context = null;
-    this.master = null;
+    this.music.dispose();
+    this.graph.dispose();
+    this.musicStarted = false;
+    this.enabled = false;
   }
 
   private ensureContext() {
-    if (this.context) return this.context;
-    if (typeof window === "undefined") return null;
-
-    const AudioContextClass =
-      window.AudioContext ?? (window as WebkitWindow).webkitAudioContext;
-    if (!AudioContextClass) return null;
-
-    this.context = new AudioContextClass();
-    this.master = this.context.createGain();
-    this.master.gain.value = 0.22;
-    this.master.connect(this.context.destination);
-    return this.context;
-  }
-
-  private tone(
-    context: AudioContext,
-    destination: AudioNode,
-    options: {
-      from: number;
-      to: number;
-      duration: number;
-      type: OscillatorType;
-      volume: number;
-      start: number;
-    },
-  ) {
-    const { from, to, duration, type, volume, start } = options;
-    const oscillator = context.createOscillator();
-    const gain = context.createGain();
-
-    oscillator.type = type;
-    oscillator.frequency.setValueAtTime(from, start);
-    oscillator.frequency.exponentialRampToValueAtTime(
-      Math.max(30, to),
-      start + duration,
-    );
-
-    gain.gain.setValueAtTime(0.0001, start);
-    gain.gain.exponentialRampToValueAtTime(volume, start + 0.012);
-    gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
-
-    oscillator.connect(gain);
-    gain.connect(destination);
-    oscillator.start(start);
-    oscillator.stop(start + duration + 0.02);
-  }
-
-  private noise(
-    context: AudioContext,
-    destination: AudioNode,
-    start: number,
-    duration: number,
-    volume: number,
-  ) {
-    const frameCount = Math.floor(context.sampleRate * duration);
-    const buffer = context.createBuffer(1, frameCount, context.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let index = 0; index < frameCount; index += 1) {
-      const decay = 1 - index / frameCount;
-      data[index] = (Math.random() * 2 - 1) * decay * decay;
+    const context = this.graph.ensureContext();
+    if (context && !this.stateListenerAttached) {
+      this.stateListenerAttached = true;
+      context.addEventListener("statechange", () => this.syncMusicState());
     }
+    return context;
+  }
 
-    const source = context.createBufferSource();
-    source.buffer = buffer;
-
-    const filter = context.createBiquadFilter();
-    filter.type = "lowpass";
-    filter.frequency.setValueAtTime(1600, start);
-    filter.frequency.exponentialRampToValueAtTime(180, start + duration);
-
-    const gain = context.createGain();
-    gain.gain.setValueAtTime(volume, start);
-    gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
-
-    source.connect(filter);
-    filter.connect(gain);
-    gain.connect(destination);
-    source.start(start);
+  /** A trilha so toca quando ha contexto rodando e musica habilitada. */
+  private syncMusicState() {
+    const context = this.graph.getContext();
+    if (!context || context.state !== "running" || !this.musicEnabled) {
+      if (this.musicStarted) {
+        this.music.stop();
+        this.musicStarted = false;
+      }
+      return;
+    }
+    if (!this.musicStarted) {
+      this.music.start();
+      this.musicStarted = true;
+    }
   }
 }

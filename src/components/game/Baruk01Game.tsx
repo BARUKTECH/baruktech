@@ -4,6 +4,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useReducedMotion } from "motion/react";
 import {
   ArrowUp,
+  Music,
+  Music4,
   Pause,
   Play,
   RotateCcw,
@@ -17,10 +19,11 @@ import { drawFrame } from "./baruk01/renderer";
 import { GameAudio } from "./baruk01/audio";
 import { ScenarioDirector, scenarios } from "./baruk01/scenarios";
 import {
-  readSoundPreference,
+  readAudioPreferences,
   readStoredBest,
-  writeSoundPreference,
+  writeAudioPreferences,
   writeStoredBest,
+  type AudioPreferences,
 } from "./baruk01/storage";
 import { useRanking } from "./ranking/RankingProvider";
 import { requestRankingFocus } from "./ranking/events";
@@ -71,7 +74,9 @@ export function Baruk01Game({
   const [score, setScore] = useState(0);
   const [best, setBest] = useState(readStoredBest);
   const [isNewBest, setIsNewBest] = useState(false);
-  const [muted, setMuted] = useState(readSoundPreference);
+  const [audioPrefs, setAudioPrefs] = useState<AudioPreferences>(
+    readAudioPreferences,
+  );
   const [announcement, setAnnouncement] = useState("");
   const [qualified, setQualified] = useState(false);
   const [scenarioName, setScenarioName] = useState(scenarios[0].name);
@@ -79,7 +84,6 @@ export function Baruk01Game({
   const ranking = useRanking();
 
   const bestRef = useRef(best);
-  const mutedRef = useRef(muted);
   const scoreRef = useRef(0);
   const phaseRef = useRef<Phase>("idle");
   const bestTimerRef = useRef<number | null>(null);
@@ -88,6 +92,15 @@ export function Baruk01Game({
   const rankingRef = useRef(ranking);
   const directorRef = useRef<ScenarioDirector | null>(null);
   const scenarioIndexRef = useRef(0);
+  const audioPrefsRef = useRef(audioPrefs);
+  // Ponte entre o listener de teclado (dentro do efeito) e os callbacks de
+  // pausa e retomada, que precisam atualizar a interface e o audio.
+  const pauseHandlerRef = useRef<() => void>(() => {});
+  const resumeHandlerRef = useRef<() => void>(() => {});
+
+  useEffect(() => {
+    audioPrefsRef.current = audioPrefs;
+  }, [audioPrefs]);
 
   useEffect(() => {
     finishHandlerRef.current = onRunFinish;
@@ -120,7 +133,11 @@ export function Baruk01Game({
     directorRef.current = director;
 
     const audio = new GameAudio();
-    audio.enabled = !mutedRef.current;
+    audio.enabled = true;
+    const initialPrefs = readAudioPreferences();
+    audio.setMusicEnabled(initialPrefs.musicEnabled);
+    audio.setSfxEnabled(initialPrefs.sfxEnabled);
+    audio.setVolume(initialPrefs.volume);
     audioRef.current = audio;
 
     let worldWidth = 960;
@@ -178,11 +195,10 @@ export function Baruk01Game({
       if (event.code === "KeyP" || event.code === "Escape") {
         if (engine.phase === "playing") {
           event.preventDefault();
-          engine.pause();
+          pauseHandlerRef.current();
         } else if (engine.phase === "paused") {
           event.preventDefault();
-          audio.unlock();
-          engine.resume();
+          resumeHandlerRef.current();
         }
       }
     };
@@ -206,13 +222,29 @@ export function Baruk01Game({
       if (director.to !== scenarioIndexRef.current) {
         scenarioIndexRef.current = director.to;
         setScenarioName(scenarios[director.to]?.name ?? "");
+        audio.setScenario(director.to);
+        audio.play("scenario");
       }
+
+      // A trilha fica mais intensa conforme a partida avanca.
+      audio.setIntensity(Math.min(1, engine.score / 60));
 
       while (engine.events.length > 0) {
         const event = engine.events.shift();
-        if (event === "flap") audio.play("flap");
-        else if (event === "score") audio.play("score");
-        else if (event === "hit") audio.play("hit");
+        const intensity = Math.min(1, engine.score / 60);
+        if (event === "flap") {
+          audio.play("flap", intensity);
+        } else if (event === "score") {
+          audio.play("portal", intensity);
+          audio.play("score", intensity);
+          if (engine.score > 0 && engine.score % 5 === 0) {
+            audio.play("combo", intensity);
+          }
+        } else if (event === "hit") {
+          audio.play("hit", intensity);
+        } else if (event === "warn") {
+          audio.play("warn", intensity);
+        }
       }
 
       if (engine.score !== scoreRef.current) {
@@ -230,6 +262,8 @@ export function Baruk01Game({
           const finalScore = engine.score;
           const previousBest = bestRef.current;
           setQualified(false);
+          // A trilha para no fim da partida.
+          audio.stopMusic();
 
           if (finalScore > previousBest) {
             bestRef.current = finalScore;
@@ -291,6 +325,13 @@ export function Baruk01Game({
           scenarioIndex: director.to,
           blend: director.blend,
         }),
+        getAudioState: () => ({
+          contextState: audio.getContextState(),
+          musicRunning: audio.isMusicRunning(),
+          musicEnabled: audio.isMusicEnabled(),
+          sfxEnabled: audio.isSfxEnabled(),
+          volume: audio.getVolume(),
+        }),
       };
     }
 
@@ -341,6 +382,10 @@ export function Baruk01Game({
     directorRef.current?.reset();
     scenarioIndexRef.current = 0;
     setScenarioName(scenarios[0].name);
+    const audio = audioRef.current;
+    audio?.setScenario(0);
+    audio?.setIntensity(0);
+    audio?.startMusic();
     // Solicita o ticket da partida junto ao ranking global (best-effort).
     rankingRef.current.beginRun();
     setAnnouncement(
@@ -368,6 +413,8 @@ export function Baruk01Game({
     engine.pause();
     phaseRef.current = "paused";
     setPhase("paused");
+    // A trilha para durante a pausa.
+    audioRef.current?.stopMusic();
     setAnnouncement("Voo pausado.");
   }, []);
 
@@ -378,8 +425,14 @@ export function Baruk01Game({
     engine.resume();
     phaseRef.current = "playing";
     setPhase("playing");
+    audioRef.current?.startMusic();
     setAnnouncement("Voo retomado.");
   }, []);
+
+  useEffect(() => {
+    pauseHandlerRef.current = pauseRun;
+    resumeHandlerRef.current = resumeRun;
+  }, [pauseRun, resumeRun]);
 
   const resetRun = useCallback(() => {
     const engine = engineRef.current;
@@ -394,25 +447,52 @@ export function Baruk01Game({
     directorRef.current?.reset();
     scenarioIndexRef.current = 0;
     setScenarioName(scenarios[0].name);
+    audioRef.current?.stopMusic();
     setAnnouncement("");
   }, []);
 
-  const toggleSound = useCallback(() => {
-    const nextMuted = !mutedRef.current;
-    mutedRef.current = nextMuted;
-    setMuted(nextMuted);
+  /** Aplica as preferencias de audio no motor e persiste a escolha. */
+  const applyAudioPreferences = useCallback(
+    (next: AudioPreferences) => {
+      setAudioPrefs(next);
+      audioPrefsRef.current = next;
+      writeAudioPreferences(next);
 
-    const audio = audioRef.current;
-    if (audio) {
-      audio.setEnabled(!nextMuted);
-      if (!nextMuted) {
+      const audio = audioRef.current;
+      if (!audio) return;
+      audio.setMusicEnabled(next.musicEnabled);
+      audio.setSfxEnabled(next.sfxEnabled);
+      audio.setVolume(next.volume);
+
+      const anyEnabled = next.musicEnabled || next.sfxEnabled;
+      audio.setEnabled(anyEnabled);
+      if (anyEnabled) {
         audio.unlock();
-        audio.play("score");
+        if (phaseRef.current === "playing") audio.startMusic();
+      } else {
+        audio.stopMusic();
       }
-    }
+    },
+    [],
+  );
 
-    writeSoundPreference(nextMuted);
-  }, []);
+  const toggleMusic = useCallback(() => {
+    const current = audioPrefsRef.current;
+    applyAudioPreferences({ ...current, musicEnabled: !current.musicEnabled });
+  }, [applyAudioPreferences]);
+
+  const toggleSfx = useCallback(() => {
+    const current = audioPrefsRef.current;
+    applyAudioPreferences({ ...current, sfxEnabled: !current.sfxEnabled });
+  }, [applyAudioPreferences]);
+
+  const changeVolume = useCallback(
+    (value: number) => {
+      const current = audioPrefsRef.current;
+      applyAudioPreferences({ ...current, volume: value });
+    },
+    [applyAudioPreferences],
+  );
 
   const focusRankingPanel = useCallback(() => {
     requestRankingFocus();
@@ -502,17 +582,55 @@ export function Baruk01Game({
 
           <button
             type="button"
-            onClick={toggleSound}
-            aria-pressed={!muted}
-            aria-label={muted ? "Ativar som do jogo" : "Desativar som do jogo"}
+            onClick={toggleMusic}
+            aria-pressed={audioPrefs.musicEnabled}
+            aria-label={
+              audioPrefs.musicEnabled
+                ? "Desativar música do jogo"
+                : "Ativar música do jogo"
+            }
             className="grid h-8 w-8 place-items-center rounded-full border border-white/10 text-muted transition-colors hover:border-white/25 hover:text-ink"
           >
-            {muted ? (
-              <VolumeX size={13} strokeWidth={1.7} aria-hidden="true" />
+            {audioPrefs.musicEnabled ? (
+              <Music size={13} strokeWidth={1.7} aria-hidden="true" />
             ) : (
-              <Volume2 size={13} strokeWidth={1.7} aria-hidden="true" />
+              <Music4 size={13} strokeWidth={1.7} aria-hidden="true" />
             )}
           </button>
+
+          <button
+            type="button"
+            onClick={toggleSfx}
+            aria-pressed={audioPrefs.sfxEnabled}
+            aria-label={
+              audioPrefs.sfxEnabled
+                ? "Desativar efeitos sonoros do jogo"
+                : "Ativar efeitos sonoros do jogo"
+            }
+            className="grid h-8 w-8 place-items-center rounded-full border border-white/10 text-muted transition-colors hover:border-white/25 hover:text-ink"
+          >
+            {audioPrefs.sfxEnabled ? (
+              <Volume2 size={13} strokeWidth={1.7} aria-hidden="true" />
+            ) : (
+              <VolumeX size={13} strokeWidth={1.7} aria-hidden="true" />
+            )}
+          </button>
+
+          <label className="hidden items-center gap-2 sm:flex">
+            <span className="sr-only">Volume do jogo</span>
+            <input
+              type="range"
+              min={0}
+              max={100}
+              step={5}
+              value={Math.round(audioPrefs.volume * 100)}
+              onChange={(event) =>
+                changeVolume(Number(event.target.value) / 100)
+              }
+              aria-label="Volume do jogo"
+              className="h-1 w-20 cursor-pointer appearance-none rounded-full bg-white/15 accent-cyan"
+            />
+          </label>
 
           {(phase === "playing" || phase === "paused") && (
             <button

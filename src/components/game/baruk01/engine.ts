@@ -1,6 +1,6 @@
 export type Phase = "idle" | "playing" | "paused" | "over";
 
-export type GameEvent = "flap" | "score" | "hit";
+export type GameEvent = "flap" | "score" | "hit" | "warn";
 
 export type Gate = {
   id: number;
@@ -45,6 +45,13 @@ const GAP_START = 252;
 const GAP_MIN = 170;
 const GATE_MARGIN_TOP = 66;
 const GATE_MARGIN_BOTTOM = 34;
+
+/** Distancia (px) da borda do portal que dispara o aviso de proximidade. */
+const NEAR_MISS_DISTANCE = 13;
+/** Intervalo minimo entre avisos de proximidade, em segundos. */
+const NEAR_MISS_COOLDOWN = 0.55;
+/** Distancia horizontal do centro do portal considerada "perto". */
+const NEAR_MISS_RANGE = 130;
 
 const clamp = (value: number, min: number, max: number) =>
   Math.min(max, Math.max(min, value));
@@ -91,6 +98,7 @@ export class BarukEngine {
   };
 
   private nextGateId = 1;
+  private lastWarnTime = -Infinity;
 
   resize(width: number) {
     this.width = Math.max(320, width);
@@ -249,6 +257,22 @@ export class BarukEngine {
 
       const topHeight = gate.gapY - gate.gapHeight / 2;
       const bottomY = gate.gapY + gate.gapHeight / 2;
+
+      // Aviso de proximidade: a unidade passa raspando na borda do portal.
+      // Nao altera a fisica — apenas emite um aviso sonoro.
+      const edgeDistance = Math.min(
+        hitCircle.y - hitCircle.radius - topHeight,
+        bottomY - (hitCircle.y + hitCircle.radius),
+      );
+      if (
+        edgeDistance > 0 &&
+        edgeDistance < NEAR_MISS_DISTANCE &&
+        Math.abs(gate.x + gate.width / 2 - hitCircle.x) < NEAR_MISS_RANGE &&
+        this.time - this.lastWarnTime > NEAR_MISS_COOLDOWN
+      ) {
+        this.lastWarnTime = this.time;
+        this.events.push("warn");
+      }
 
       if (
         circleHitsRect(hitCircle, gate.x, 0, gate.width, topHeight) ||
