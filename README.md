@@ -35,9 +35,10 @@ npm run dev
 
 Abra `http://localhost:3001`.
 
-> O Vite escuta em `localhost` (IPv6). Se o seu navegador não resolver
-> `localhost` para IPv6, acesse `http://127.0.0.1:3001` ou rode com
-> `npm run dev -- --host 127.0.0.1`.
+> No modo de desenvolvimento o Vite carrega os módulos sob demanda: os
+> componentes de cliente (menu, jogo, ranking) podem levar **alguns segundos
+> para responder** na primeira visita. Isso é normal e não acontece no build
+> de produção.
 
 Existe também o modo Next.js puro, útil para compatibilidade:
 
@@ -112,6 +113,9 @@ node .qa/robo-bird-ranking-ui.mjs     # integração ranking + interface
 
 Os scripts de ranking precisam do servidor de desenvolvimento rodando e do
 banco local já migrado (ver `docs/ranking.md`).
+
+> O servidor de desenvolvimento aplica um limite de 30 envios por hora e por
+> IP no ranking. Reiniciar `npm run dev` zera o contador.
 
 ## Publicação
 

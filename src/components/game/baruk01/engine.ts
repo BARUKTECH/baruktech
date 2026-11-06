@@ -188,10 +188,14 @@ export class BarukEngine {
     this.updateParticles(dt);
 
     if (this.phase === "idle") {
-      this.distance += dt * 34;
-      const bob = this.reducedMotion ? 3 : 9;
+      // Na tela de espera o movimento e decorativo: com movimento reduzido
+      // ele e congelado por completo.
+      if (!this.reducedMotion) this.distance += dt * 34;
+      const bob = this.reducedMotion ? 0 : 9;
       this.robot.y = this.height * 0.44 + Math.sin(this.time * 2.1) * bob;
-      this.robot.rotation = Math.sin(this.time * 1.5) * 0.05;
+      this.robot.rotation = this.reducedMotion
+        ? 0
+        : Math.sin(this.time * 1.5) * 0.05;
       return;
     }
 
