@@ -30,6 +30,8 @@ const limiter = new RateLimiter();
 const JSON_HEADERS = {
   "Content-Type": "application/json; charset=utf-8",
   "Cache-Control": "no-store",
+  "X-Content-Type-Options": "nosniff",
+  "Referrer-Policy": "no-referrer",
 };
 
 const json = (payload: unknown, status = 200) =>
@@ -38,10 +40,37 @@ const json = (payload: unknown, status = 200) =>
 const error = (status: number, message: string) =>
   json({ error: message }, status);
 
-const clientIp = (request: Request) =>
-  request.headers.get("CF-Connecting-IP") ??
-  request.headers.get("X-Forwarded-For")?.split(",")[0]?.trim() ??
-  "desconhecido";
+/** Hosts do ambiente local de desenvolvimento. */
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
+
+/**
+ * `true` quando a requisicao vem do ambiente local.
+ *
+ * Usado para permitir o segredo de desenvolvimento e o `X-Forwarded-For`:
+ * fora do localhost esses dois caminhos nao podem ser usados, porque o
+ * cliente poderia forja-los.
+ */
+const isLocalRequest = (url: URL) => LOCAL_HOSTS.has(url.hostname);
+
+/**
+ * Endereco do cliente para o limite de requisicoes.
+ *
+ * `CF-Connecting-IP` e definido pela plataforma e nao pode ser forjado pelo
+ * cliente. O `X-Forwarded-For` so e considerado em requisicoes locais.
+ */
+const clientIp = (request: Request, isLocal: boolean) => {
+  const cfIp = request.headers.get("CF-Connecting-IP")?.trim();
+  if (cfIp) return cfIp;
+  if (isLocal) {
+    const forwarded = request.headers
+      .get("X-Forwarded-For")
+      ?.split(",")[0]
+      ?.trim();
+    if (forwarded) return forwarded;
+    return "local";
+  }
+  return "desconhecido";
+};
 
 const readJson = async (request: Request): Promise<Record<string, unknown> | null> => {
   try {
@@ -59,7 +88,12 @@ const readJson = async (request: Request): Promise<Record<string, unknown> | nul
 /**
  * Resposta do endpoint `POST /api/ranking/run`: emite o ticket da partida.
  */
-const handleRun = async (request: Request, env: RankingEnv, ip: string) => {
+const handleRun = async (
+  request: Request,
+  env: RankingEnv,
+  ip: string,
+  secret: string,
+) => {
   const rate = limiter.check(`run:${ip}`, RUN_RULE);
   if (!rate.allowed) {
     return error(429, "Muitas partidas iniciadas. Aguarde alguns minutos.");
@@ -72,7 +106,6 @@ const handleRun = async (request: Request, env: RankingEnv, ip: string) => {
 
   const runId = crypto.randomUUID();
   const issuedAt = Date.now();
-  const secret = resolveSecret(env);
   const ipHash = await hashIp(ip, secret);
 
   await registerRun(database, runId, issuedAt, ipHash);
@@ -127,7 +160,12 @@ const handleCheck = async (request: Request, env: RankingEnv, ip: string) => {
 /**
  * Resposta do endpoint `POST /api/ranking`.
  */
-const handleSubmit = async (request: Request, env: RankingEnv, ip: string) => {
+const handleSubmit = async (
+  request: Request,
+  env: RankingEnv,
+  ip: string,
+  secret: string,
+) => {
   const rate = limiter.check(`write:${ip}`, WRITE_RULE);
   if (!rate.allowed) {
     return error(429, "Muitos envios seguidos. Aguarde alguns minutos.");
@@ -153,7 +191,6 @@ const handleSubmit = async (request: Request, env: RankingEnv, ip: string) => {
     return error(400, "Identificador de partida invalido.");
   }
 
-  const secret = resolveSecret(env);
   const token = await verifyRunToken(secret, body.token, runId);
   if (!token.valid) {
     return error(403, token.reason);
@@ -190,10 +227,21 @@ export const handleRankingRequest = async (
   url: URL,
   env: RankingEnv,
 ): Promise<Response> => {
-  const ip = clientIp(request);
+  const isLocal = isLocalRequest(url);
+  const ip = clientIp(request, isLocal);
   const path = url.pathname.replace(/\/+$/, "") || "/api/ranking";
 
   try {
+    // Sem um segredo valido o ranking fica indisponivel: e melhor do que
+    // assinar tokens com um segredo publico e versionado.
+    const secret = resolveSecret(env, isLocal);
+    if (!secret) {
+      return error(
+        503,
+        "Ranking global indisponivel: segredo de assinatura nao configurado.",
+      );
+    }
+
     if (path === "/api/ranking" && request.method === "GET") {
       return await handleList(request, env, ip);
     }
@@ -201,10 +249,10 @@ export const handleRankingRequest = async (
       return await handleCheck(request, env, ip);
     }
     if (path === "/api/ranking/run" && request.method === "POST") {
-      return await handleRun(request, env, ip);
+      return await handleRun(request, env, ip, secret);
     }
     if (path === "/api/ranking" && request.method === "POST") {
-      return await handleSubmit(request, env, ip);
+      return await handleSubmit(request, env, ip, secret);
     }
 
     return error(405, "Metodo nao permitido.");

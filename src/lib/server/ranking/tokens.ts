@@ -9,9 +9,17 @@
 
 const encoder = new TextEncoder();
 
-/** Segredo usado em desenvolvimento quando nao ha nenhum configurado. */
+/**
+ * Segredo usado apenas no desenvolvimento local (localhost).
+ *
+ * ATENCAO: este valor esta no codigo-fonte. Ele nunca pode ser aceito em
+ * producao — `resolveSecret` so o usa quando a requisicao vem de localhost.
+ */
 export const DEVELOPMENT_SECRET =
   "baruktech-desenvolvimento-ranking-secret-nao-use-em-producao";
+
+/** Tamanho minimo aceito para o segredo real (32 bytes aleatorios). */
+export const MIN_SECRET_LENGTH = 32;
 
 const toBase64Url = (bytes: Uint8Array) => {
   let binary = "";
@@ -58,9 +66,24 @@ const safeEqual = (a: string, b: string) => {
   return diff === 0;
 };
 
-export const resolveSecret = (env: { RANKING_TOKEN_SECRET?: string }) => {
+/**
+ * Resolve o segredo de assinatura.
+ *
+ * Devolve `null` quando nao ha um segredo valido e a requisicao nao vem do
+ * ambiente local. Isso e essencial: sem isso, um deploy sem o segredo usaria
+ * o valor de desenvolvimento (publico, versionado) e qualquer pessoa poderia
+ * forjar tokens de partida.
+ *
+ * @param allowDevelopmentSecret `true` somente em requisicoes de localhost.
+ */
+export const resolveSecret = (
+  env: { RANKING_TOKEN_SECRET?: string },
+  allowDevelopmentSecret = false,
+): string | null => {
   const secret = env.RANKING_TOKEN_SECRET?.trim();
-  return secret && secret.length >= 16 ? secret : DEVELOPMENT_SECRET;
+  if (secret && secret.length >= MIN_SECRET_LENGTH) return secret;
+  if (allowDevelopmentSecret) return DEVELOPMENT_SECRET;
+  return null;
 };
 
 /** Emite um token de partida para o `runId` informado. */

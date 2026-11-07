@@ -1,5 +1,7 @@
 import handler from "vinext/server/fetch-handler";
 import { handleRankingRequest } from "../src/lib/server/ranking/routes";
+import { cleanupExpiredRuns } from "../src/lib/server/ranking/cleanup";
+import { getDatabase } from "../src/lib/server/ranking/db";
 import type {
   RankingEnv,
   WorkerExecutionContext,
@@ -28,6 +30,29 @@ const worker = {
     }
 
     return handler.fetch(request, env as never, ctx as never);
+  },
+
+  /**
+   * Limpeza diaria dos registros de partida antigos (retencao de 30 dias).
+   *
+   * A tabela `leaderboard` (os sete melhores) nunca e tocada.
+   */
+  async scheduled(
+    _event: { cron?: string; scheduledTime?: number },
+    env: RankingEnv,
+  ): Promise<void> {
+    const database = getDatabase(env);
+    if (!database) {
+      console.warn("[ranking] Limpeza ignorada: banco D1 nao configurado.");
+      return;
+    }
+
+    const result = await cleanupExpiredRuns(database);
+    console.log(
+      `[ranking] Limpeza concluida: ${result.removed} registro(s) removido(s) (corte em ${new Date(
+        result.cutoff,
+      ).toISOString()}).`,
+    );
   },
 };
 

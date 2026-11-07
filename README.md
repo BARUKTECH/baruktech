@@ -103,12 +103,14 @@ limitações) está em [`docs/ranking.md`](docs/ranking.md).
 Os scripts de verificação local ficam em `.qa/`, que não é versionado.
 
 ```bash
-node .qa/robo-bird-engine.mjs        # motor, cenários e física (Node)
-node .qa/robo-bird-browser.mjs        # interface, responsividade, teclado
-node .qa/robo-bird-scenarios.mjs      # captura dos sete cenários
-node .qa/robo-bird-audio.mjs          # contexto, trilha e controles de som
-node .qa/robo-bird-ranking-api.mjs    # endpoints do ranking (D1 local)
-node .qa/robo-bird-ranking-ui.mjs     # integração ranking + interface
+node .qa/robo-bird-engine.mjs            # motor, cenários e física (Node)
+node .qa/robo-bird-browser.mjs            # interface, responsividade, teclado
+node .qa/robo-bird-scenarios.mjs          # captura dos sete cenários
+node .qa/robo-bird-audio.mjs              # contexto, trilha e controles de som
+node .qa/robo-bird-ranking-api.mjs        # endpoints do ranking (D1 local)
+node .qa/robo-bird-ranking-security.mjs   # HMAC, limites e segredos (Node)
+node .qa/robo-bird-ranking-cleanup.mjs    # limpeza de registros (D1 local)
+node .qa/robo-bird-ranking-ui.mjs         # integração ranking + interface
 ```
 
 Os scripts de ranking precisam do servidor de desenvolvimento rodando e do

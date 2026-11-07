@@ -42,7 +42,7 @@ Respostas de erro:
 | `409` | Este resultado já foi enviado (reenvio). |
 | `422` | Pontuação acima do limite plausível para o tempo de partida. |
 | `429` | Limite de requisições atingido. |
-| `503` | Ranking indisponível (banco não configurado). |
+| `503` | Ranking indisponível (banco não configurado ou **segredo ausente**). |
 
 > **O jogo nunca depende do ranking.** Se qualquer chamada falhar, a partida
 > continua normalmente e a interface mostra "Ranking indisponível".
@@ -140,15 +140,29 @@ npx cf d1 migrations apply SEU-UUID-AQUI --dir migrations
 
 ### 4.5 Criar o segredo de assinatura
 
+O segredo precisa ter **pelo menos 32 caracteres aleatórios**. Ele nunca deve
+ser escrito em arquivo versionado nem enviado ao GitHub.
+
 ```bash
+# gera um segredo de 48 bytes aleatorios
 npx cf secret put RANKING_TOKEN_SECRET
 ```
 
-Digite um valor aleatório longo (por exemplo, 32 caracteres). Esse segredo
-assina os tickets de partida — **não compartilhe nem versione**.
+> **Atenção ao comando usado.** O `wrangler secret put` tradicional cria uma
+> nova versão do Worker **e publica**. Para preparar o segredo **sem
+> publicar**, prefira:
+>
+> ```bash
+> # grava/atualiza o segredo no script do Worker sem ativar uma versao
+> npx cf workers secrets update RANKING_TOKEN_SECRET --name baruktech
+> ```
+>
+> Verifique o comportamento exato com `npx cf workers secrets update --help`
+> antes de executar. A ativação do segredo só deve acontecer junto com a
+> publicação, depois da sua aprovação.
 
-Sem esse segredo o Worker usa um valor de desenvolvimento embutido, que
-**não** deve ser usado em produção.
+Sem esse segredo o Worker **não assina tokens em produção**: a API responde
+`503` e o jogo continua funcionando, apenas sem ranking global.
 
 ### 4.6 Publicar
 
@@ -159,7 +173,48 @@ npm run deploy:vinext
 
 ---
 
-## 5. Desenvolvimento local
+## 5. Limpeza automática (retenção de 30 dias)
+
+A tabela `ranking_runs` cresce a cada partida iniciada. Ela é limpa por um
+**Cron Trigger diário às 03:00 UTC** (00:00 em São Paulo).
+
+```
+worker/index.ts
+└── scheduled()  →  src/lib/server/ranking/cleanup.ts
+                     └── DELETE FROM ranking_runs WHERE issued_at < <corte>
+```
+
+Garantias da rotina:
+
+- **A tabela `leaderboard` (os sete melhores) nunca é tocada.**
+- O corte é sempre **mais antigo** que a vida máxima de um token
+  (30 minutos). Portanto **nenhum token ainda válido é removido**.
+- Partidas ainda não usadas (`used_at IS NULL`) dentro da retenção também
+  são preservadas — elas são o que impede reenvio.
+- O `DELETE` tem escopo restrito a `ranking_runs`; nenhuma outra tabela é
+  alcançada.
+
+Configuração do gatilho (em `cloudflare.config.ts`):
+
+```ts
+triggers: [triggers.scheduled({ schedule: "0 3 * * *" })],
+```
+
+Testar localmente (D1 local, sem afetar produção):
+
+```bash
+# dispara o handler scheduled() contra o Worker local
+curl -X POST "http://localhost:3001/cdn-cgi/local/explorer/api/local/scheduled?worker=baruktech" \
+  -H "Content-Type: application/json" \
+  -d '{"cron":"0 3 * * *"}'
+```
+
+O script `.qa/robo-bird-ranking-cleanup.mjs` faz isso de forma automatizada,
+com registros fictícios antigos e recentes.
+
+---
+
+## 6. Desenvolvimento local
 
 O banco D1 local fica em `.wrangler/state` (configurado em `vite.config.ts`
 com `persistState`). Para criar o schema local:
@@ -180,7 +235,7 @@ isolate).
 
 ---
 
-## 6. Proteção contra trapaças — e seus limites
+## 7. Proteção contra trapaças - e seus limites
 
 ### O que é feito
 
@@ -191,11 +246,24 @@ isolate).
    resolução da tela). O servidor aceita **1 ponto por segundo + 2 de
    tolerância** — cerca de 10% acima do máximo teórico. Uma pontuação
    impossível é recusada com `422`.
-3. **Impedimento de reenvio.** Cada partida só pode ser enviada uma vez
+3. **Vida máxima do token de 30 minutos.** O limite de plausibilidade cresce
+   com o tempo decorrido, então uma janela longa daria espaço para um script
+   "esperar" e enviar uma pontuação maior. Com 30 minutos (bem acima de
+   qualquer partida real), esse recurso fica fechado.
+4. **Teto absoluto de pontuação (1000).** Mesmo o token mais antigo não
+   passa disso.
+5. **O segredo de desenvolvimento nunca é usado em produção.** O segredo
+   público de desenvolvimento está no código-fonte; `resolveSecret` só o
+   aceita quando a requisição vem de `localhost`. Sem um
+   `RANKING_TOKEN_SECRET` válido, a API responde `503` — nunca assina tokens
+   com o valor de desenvolvimento.
+6. **Impedimento de reenvio.** Cada partida só pode ser enviada uma vez
    (`ranking_runs.used_at` e o `UNIQUE` de `leaderboard.run_id`).
-4. **Limite de requisições por IP.**
-5. **Validação de nome no servidor**, com lista de caracteres permitidos.
-6. **Nenhum dado pessoal desnecessário.** O IP nunca é gravado em texto
+7. **Limite de requisições por IP.** O endereço vem de `CF-Connecting-IP`
+   (definido pela plataforma, não forjável). O `X-Forwarded-For` só é
+   considerado em requisições locais.
+8. **Validação de nome no servidor**, com lista de caracteres permitidos.
+9. **Nenhum dado pessoal desnecessário.** O IP nunca é gravado em texto
    claro: só um hash com sal, usado exclusivamente para limite de abuso.
 
 ### O que **não** é possível garantir
@@ -220,9 +288,9 @@ ciente disso.
 | Hash do IP com sal | `ranking_runs.ip_hash` | Apenas limite de abuso. O IP em claro nunca é gravado. |
 | Identificador da partida | `ranking_runs.run_id` | Auditoria e anti-reenvio. Não identifica a pessoa. |
 
-**Retenção sugerida:** 30 dias para as linhas de `ranking_runs` (o IP com sal
-é o único dado que cresce sem parar). O TOP 7 em `leaderboard` não tem
-retenção — ele é a funcionalidade.
+**Retenção:** 30 dias, aplicada automaticamente pelo Cron Trigger (seção 5).
+O IP com sal é o único dado que cresce sem parar. O TOP 7 em `leaderboard` não
+tem retenção — ele é a funcionalidade.
 
 Para remover os dados de uma partida:
 
@@ -238,7 +306,7 @@ DELETE FROM leaderboard WHERE name = 'NOME' AND score = 'PONTUACAO';
 
 ---
 
-## 7. Checklist de publicação
+## 8. Checklist de publicação
 
 - [ ] `npx cf auth login` feito
 - [ ] `npx cf d1 create baruktech-ranking` executado

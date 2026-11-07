@@ -1,4 +1,4 @@
-import { bindings, defineConfig, defineWorker } from "cf/config";
+import { bindings, defineConfig, defineWorker, triggers } from "cf/config";
 
 export default defineConfig({
   worker: defineWorker({
@@ -28,5 +28,10 @@ export default defineConfig({
         id: "00000000-0000-4000-8000-000000000000",
       }),
     },
+    triggers: [
+      // Limpeza diaria dos registros de partida (retencao de 30 dias).
+      // 03:00 UTC = 00:00 no horario de Sao Paulo (UTC-3).
+      triggers.scheduled({ schedule: "0 3 * * *" }),
+    ],
   }),
 });

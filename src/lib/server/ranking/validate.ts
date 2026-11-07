@@ -8,10 +8,19 @@
 export const NAME_MIN_LENGTH = 3;
 export const NAME_MAX_LENGTH = 18;
 
-/** Tempo maximo que uma partida pode durar (2 horas). */
-export const MAX_RUN_DURATION_MS = 2 * 60 * 60 * 1000;
+/**
+ * Tempo maximo que uma partida pode durar.
+ *
+ * Limite deliberadamente curto: quanto maior a janela, maior a pontuacao que
+ * um script conseguiria Forjar simply esperando (o limite de plausibilidade
+ * cresce com o tempo decorrido). Uma partida real dura de segundos a poucos
+ * minutos, e 30 minutos ja e folgado.
+ */
+export const MAX_RUN_DURATION_MS = 30 * 60 * 1000;
 /** Duracao minima considerada plausivel para uma partida pontuada. */
 export const MIN_RUN_DURATION_MS = 400;
+/** Teto absoluto de pontuacao aceita pelo servidor. */
+export const MAX_SCORE = 1000;
 
 /**
  * Velocidade maxima teorica de pontuacao do jogo, em pontos por segundo.
@@ -27,7 +36,7 @@ export const MIN_RUN_DURATION_MS = 400;
 export const MAX_SCORE_RATE = 1;
 
 /** Tolerancia em pontos para o tempo de partida. */
-const SCORE_GRACE = 2;
+export const SCORE_GRACE = 2;
 
 /**
  * Normaliza o nome do jogador.
@@ -107,7 +116,7 @@ export const validateScore = (
       reason: "Pontuacao invalida. E preciso marcar pelo menos um ponto.",
     };
   }
-  if (value > 100000) {
+  if (value > MAX_SCORE) {
     return { valid: false, reason: "Pontuacao fora do limite permitido." };
   }
   if (durationMs < MIN_RUN_DURATION_MS) {
