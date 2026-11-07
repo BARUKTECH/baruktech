@@ -15,17 +15,12 @@ export default defineConfig({
     },
     env: {
       ASSETS: bindings.assets(),
-      // Banco do ranking global.
+      // Banco do ranking global (Cloudflare D1).
       //
-      // O `id` abaixo e um PLACEHOLDER valido. Antes de publicar, crie o
-      // banco na Cloudflare e troque pelo UUID real:
-      //
-      //   npx cf d1 create baruktech-ranking
-      //
-      // Veja `docs/ranking.md` para o passo a passo completo.
+      // UUID real do banco `baruktech-ranking` criado em 07/11/2026.
       DB: bindings.d1({
         name: "baruktech-ranking",
-        id: "00000000-0000-4000-8000-000000000000",
+        id: "d668bed8-8bb9-4d6f-b0c1-d9d6b392a4cd",
       }),
     },
     triggers: [

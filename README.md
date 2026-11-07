@@ -98,6 +98,19 @@ Jogo de voo em Canvas 2D com física própria (sem engine externa).
 A documentação completa do ranking (setup do D1, endpoints, proteções e
 limitações) está em [`docs/ranking.md`](docs/ranking.md).
 
+**Estado atual:** o banco D1 `baruktech-ranking`
+(`d668bed8-8bb9-4d6f-b0c1-d9d6b392a4cd`) já existe e a migração
+`0001_init.sql` já foi aplicada. O segredo `RANKING_TOKEN_SECRET` está
+registrado. A versão que usa tudo isso **ainda não foi publicada** — até lá,
+a API em produção responde `404` e o jogo funciona normalmente sem ranking.
+
+Para preparar o ambiente local com o mesmo banco:
+
+```bash
+npx cf d1 migrations apply d668bed8-8bb9-4d6f-b0c1-d9d6b392a4cd \
+  --local --persist-to .wrangler/state --dir migrations
+```
+
 ## QA
 
 Os scripts de verificação local ficam em `.qa/`, que não é versionado.

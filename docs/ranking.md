@@ -6,7 +6,26 @@ trapaças.
 
 ---
 
-## 1. Como funciona
+## 1. Estado atual na Cloudflare
+
+| Item | Valor |
+|---|---|
+| Conta | `195d0c22c3c25ee9fb465fdd0f7581c7` (Jsnaulas@gmail.com's Account) |
+| Worker | `baruktech` — id `87d5a905ad0741989d76fbeef9fb4f79` |
+| URL publicada | https://baruktech.baruktech.workers.dev |
+| Banco D1 | `baruktech-ranking` — id `d668bed8-8bb9-4d6f-b0c1-d9d6b392a4cd` |
+| Região do D1 | ENAM (East North America) |
+| Migração | `0001_init.sql` **aplicada** em 07/11/2026 |
+| Segredo | `RANKING_TOKEN_SECRET` registrado como `secret_text` |
+| Versão com o segredo | `1dffac21-ccc3-4b62-ac95-c63ccaa4693d` (criada, **não publicada**) |
+| Cron Trigger | `0 3 * * *` (03:00 UTC) — implementado, **ativa na publicação** |
+
+A versão publicada continua sendo a anterior (`cd5c602a-8052-4788-9d4e-a9fdd1d7977a`).
+Nada foi publicado.
+
+---
+
+## 2. Como funciona
 
 O ranking é uma lista com os **7 melhores resultados** de todas as partidas
 já concluídas, compartilhada por todos os jogadores (celular ou computador).
@@ -49,7 +68,7 @@ Respostas de erro:
 
 ---
 
-## 2. Arquitetura
+## 3. Arquitetura
 
 O Vinext **não** repassa o ambiente da Cloudflare para os handlers de API do
 App Router (a chamada interna é `handlerFn(request, { params })`, sem
@@ -76,7 +95,7 @@ Módulos do servidor:
 
 ---
 
-## 3. Banco de dados (Cloudflare D1)
+## 4. Banco de dados (Cloudflare D1)
 
 ### Tabelas
 
@@ -102,78 +121,108 @@ mesmo tempo nunca produzem 8 ou 9 posições.
 
 ---
 
-## 4. Configuração na Cloudflare
+## 5. Configuracao na Cloudflare
 
-> Estes comandos **não** foram executados. Eles ficam prontos para quando você
-> autorizar.
+> Os passos 5.1 a 5.6 **ja foram executados**. A secao 5.7 e o que falta para
+> o ranking funcionar em producao.
 
-### 4.1 Autenticar (uma única vez)
+### 5.1 Autenticar (uma unica vez)
 
 ```bash
-npx cf auth login
+npx cf auth login --device --no-use-keyring
 ```
 
-### 4.2 Criar o banco
+### 5.2 Criar o banco
 
 ```bash
-npx cf d1 create baruktech-ranking
+npx cf d1 create --name baruktech-ranking
 ```
 
 O comando devolve um UUID (o `database_id`). **Copie esse UUID.**
 
-### 4.3 Apontar o projeto para o banco
+> Nesta conta ja existiam outros Workers (`lanchefacil`,
+> `papelume-commerce`). Confira sempre o nome antes de criar:
+> `npx cf d1 list`.
+
+### 5.3 Apontar o projeto para o banco
 
 Edite `cloudflare.config.ts` e troque o placeholder pelo UUID real:
 
 ```ts
 DB: bindings.d1({
   name: "baruktech-ranking",
-  id: "SEU-UUID-AQUI",
+  id: "d668bed8-8bb9-4d6f-b0c1-d9d6b392a4cd",
 }),
 ```
 
-### 4.4 Aplicar as migrações
+### 5.4 Aplicar as migracoes
 
 ```bash
-npx cf d1 migrations apply SEU-UUID-AQUI --dir migrations
+npx cf d1 migrations apply d668bed8-8bb9-4d6f-b0c1-d9d6b392a4cd --dir migrations
 ```
 
-### 4.5 Criar o segredo de assinatura
+### 5.5 Criar o segredo de assinatura
 
-O segredo precisa ter **pelo menos 32 caracteres aleatórios**. Ele nunca deve
+O segredo precisa ter **pelo menos 32 caracteres aleatorios**. Ele nunca deve
 ser escrito em arquivo versionado nem enviado ao GitHub.
 
-```bash
-# gera um segredo de 48 bytes aleatorios
-npx cf secret put RANKING_TOKEN_SECRET
-```
-
-> **Atenção ao comando usado.** O `wrangler secret put` tradicional cria uma
-> nova versão do Worker **e publica**. Para preparar o segredo **sem
-> publicar**, prefira:
+> **Atencao ao comando usado.** O `wrangler secret put` tradicional cria uma
+> nova versao do Worker **e publica**. O caminho seguro usado aqui foi
+> `cf workers versions create --secrets-file`, que **prepara uma versao sem
+> ativa-la**:
 >
 > ```bash
-> # grava/atualiza o segredo no script do Worker sem ativar uma versao
-> npx cf workers secrets update RANKING_TOKEN_SECRET --name baruktech
+> # 1) grava o segredo em um arquivo TEMPORARIO, fora do repositorio
+> node -e "const fs=require('fs'),os=require('os'),path=require('path'),c=require('crypto');\
+> const f=path.join(os.tmpdir(),'rb-secret.env');\
+> fs.writeFileSync(f,'RANKING_TOKEN_SECRET='+c.randomBytes(48).toString('base64url')+'\n',{mode:0o600});\
+> console.log(f)"
+>
+> # 2) cria a versao com o segredo (NAO publica)
+> npx cf workers versions create --secrets-file <arquivo> \
+>   --tag robo-bird-ranking-secret \
+>   --message "Prepara versao com o segredo do ranking"
+>
+> # 3) apaga o arquivo do segredo IMEDIATAMENTE
+> ```
+>
+> Este comando, em contrapartida, **publica** na hora:
+>
+> ```bash
+> # NAO USE sem autorizacao: publica uma nova versao
+> npx cf workers secrets update RANKING_TOKEN_SECRET --worker baruktech
 > ```
 >
 > Verifique o comportamento exato com `npx cf workers secrets update --help`
-> antes de executar. A ativação do segredo só deve acontecer junto com a
-> publicação, depois da sua aprovação.
+> antes de executar qualquer um deles.
 
-Sem esse segredo o Worker **não assina tokens em produção**: a API responde
+Sem esse segredo o Worker **nao assina tokens em producao**: a API responde
 `503` e o jogo continua funcionando, apenas sem ranking global.
 
-### 4.6 Publicar
+### 5.6 Preparar a versao com o segredo (sem publicar)
 
-```bash
-npm run build
-npm run deploy:vinext
+Feito em 07/11/2026: versao `1dffac21-ccc3-4b62-ac95-c63ccaa4693d`, com os
+bindings `DB`, `ASSETS` e `RANKING_TOKEN_SECRET`. A URL de preview Allows
+validar tudo antes de publicar:
+
 ```
+https://1dffac21-baruktech.baruktech.workers.dev
+```
+
+### 5.7 O que falta para o ranking funcionar em producao
+
+1. **Publicar** a versao com o segredo e o codigo novo (aguarda autorizacao).
+2. **Ativar o Cron Trigger** da limpeza diaria:
+
+   ```bash
+   npx cf workers triggers deploy --worker baruktech
+   ```
+
+   Sem esse passo o `scheduled()` existe no codigo mas nunca e chamado.
 
 ---
 
-## 5. Limpeza automática (retenção de 30 dias)
+## 6. Limpeza automática (retenção de 30 dias)
 
 A tabela `ranking_runs` cresce a cada partida iniciada. Ela é limpa por um
 **Cron Trigger diário às 03:00 UTC** (00:00 em São Paulo).
@@ -214,7 +263,7 @@ com registros fictícios antigos e recentes.
 
 ---
 
-## 6. Desenvolvimento local
+## 7. Desenvolvimento local
 
 O banco D1 local fica em `.wrangler/state` (configurado em `vite.config.ts`
 com `persistState`). Para criar o schema local:
@@ -235,7 +284,7 @@ isolate).
 
 ---
 
-## 7. Proteção contra trapaças - e seus limites
+## 8. Proteção contra trapaças - e seus limites
 
 ### O que é feito
 
@@ -306,13 +355,25 @@ DELETE FROM leaderboard WHERE name = 'NOME' AND score = 'PONTUACAO';
 
 ---
 
-## 8. Checklist de publicação
+## 9. Checklist de publicação
 
-- [ ] `npx cf auth login` feito
-- [ ] `npx cf d1 create baruktech-ranking` executado
-- [ ] UUID real colocado em `cloudflare.config.ts`
-- [ ] `npx cf d1 migrations apply <uuid> --dir migrations` executado
-- [ ] `npx cf secret put RANKING_TOKEN_SECRET` criado
-- [ ] `npm run build` sem erros
-- [ ] `npm run deploy:vinext` executado
-- [ ] `GET /api/ranking` responde `200` em produção
+Feito:
+
+- [x] `npx cf auth login` feito
+- [x] `npx cf d1 create --name baruktech-ranking` executado
+- [x] UUID real colocado em `cloudflare.config.ts`
+- [x] `npx cf d1 migrations apply <uuid> --dir migrations` executado
+- [x] `RANKING_TOKEN_SECRET` criado (48 bytes aleatórios) e anexado a uma
+      versão **não publicada**
+- [x] `npm run build` sem erros
+- [x] `npm run lint` e `npx tsc --noEmit` sem erros
+
+Falta (aguarda autorização):
+
+- [ ] `npm run deploy:vinext` executado (publica a versão com o segredo)
+- [ ] `npx cf workers triggers deploy --worker baruktech` executado (ativa o
+      Cron Trigger da limpeza diária)
+- [ ] `GET https://baruktech.baruktech.workers.dev/api/ranking` responde
+      `200` em produção
+- [ ] `git push origin feature/robo-bird-baruktech` (a branch `main` não é
+      alterada por esta etapa)
