@@ -13,6 +13,10 @@ import {
   Layers,
   Zap,
   MessageCircle,
+  Tv,
+  Download,
+  ShieldCheck,
+  Wifi,
 } from "lucide-react";
 
 import "./App.css";
@@ -47,6 +51,65 @@ function App() {
     },
   ];
 
+  const downloads = [
+    {
+      id: "controle",
+      icon: <Smartphone />,
+      title: "Controle no celular",
+      description: "Para escolher a música e mandar para a TV.",
+      file: "downloads/BARUKTECH-Controle.apk",
+      fileName: "BARUKTECH-Controle.apk",
+      version: "2.0.13",
+      size: "2,0 MB",
+      requirement: "Celular Android 8 ou mais novo",
+      action: "Baixar para o celular",
+    },
+    {
+      id: "receiver",
+      icon: <Tv />,
+      title: "Receiver na TV",
+      description: "Para a TV mostrar a capa, o cubo e os versículos.",
+      file: "downloads/BARUKTECH-TV.apk",
+      fileName: "BARUKTECH-TV.apk",
+      version: "0.8.3",
+      size: "7,6 MB",
+      requirement: "Android TV, Google TV ou Fire TV",
+      action: "Baixar para a TV",
+      hint: "Abra este site no navegador da TV para baixar este arquivo.",
+    },
+  ];
+
+  const installSteps = [
+    "Toque em baixar e abra o arquivo que chegou em Downloads.",
+    "Se o Android avisar que é de \"fonte desconhecida\", toque em Configurações e permita a instalação para o navegador ou para o app Arquivos.",
+    "Toque em Instalar e depois em Abrir. Se o Play Protect avisar que não reconhece o app, escolha \"Instalar mesmo assim\" — é o nosso app.",
+  ];
+
+  const pairSteps = [
+    "Na TV, abra o BARUKTECH Receiver e toque em PAREAR. Um código aparece na tela.",
+    "No celular, abra o BARUKTECH Controle, digite o código e confirme.",
+    "Pronto. Nas próximas vezes os dois se encontram sozinhos, sem código.",
+  ];
+
+  const faq = [
+    {
+      q: "Preciso de internet?",
+      a: "Para baixar e para o app preencher o nome das músicas, sim. Para tocar, o celular e a TV só precisam estar na mesma rede Wi-Fi.",
+    },
+    {
+      q: "Minha TV não é Android.",
+      a: "O Receiver roda em Android TV, Google TV e Fire TV. Em TVs Samsung, LG, Roku e outras, use um aparelho Android TV na entrada HDMI.",
+    },
+    {
+      q: "Vou ter que parear de novo toda vez?",
+      a: "Não. O pareamento é feito uma única vez e fica salvo. Só é preciso refazer se você limpar os dados ou desinstalar o app.",
+    },
+    {
+      q: "É seguro instalar fora da Play Store?",
+      a: "Sim. Os arquivos são assinados pela BARUKTECH e vêm desta página oficial. O aviso do Android é o mesmo para qualquer app instalado fora da loja.",
+    },
+  ];
+
   const closeMenu = () => setMenuOpen(false);
 
   return (
@@ -67,6 +130,7 @@ function App() {
 
         <nav className={menuOpen ? "nav active" : "nav"}>
           <a href="#inicio" onClick={closeMenu}>Início</a>
+          <a href="#baixar" onClick={closeMenu}>Baixar apps</a>
           <a href="#servicos" onClick={closeMenu}>Serviços</a>
           <a href="#projetos" onClick={closeMenu}>Projetos</a>
           <a href="#sobre" onClick={closeMenu}>Sobre</a>
@@ -154,6 +218,79 @@ function App() {
             <div className="floating-tag tag-two">
               <Bot size={17} /> Inteligência artificial
             </div>
+          </div>
+        </section>
+
+        <section className="downloads section" id="baixar">
+          <div className="section-heading">
+            <span className="section-label">BAIXE E INSTALE</span>
+            <h2>
+              Seu BARUKTECH
+              <br />
+              <span>em dois toques.</span>
+            </h2>
+            <p>
+              São dois aplicativos: um no celular (o controle) e um na TV (o que
+              mostra a música). Você instala uma vez e pareia uma única vez.
+            </p>
+          </div>
+
+          <div className="download-grid">
+            {downloads.map((item) => (
+              <article className="download-card" key={item.id}>
+                <div className="download-icon">{item.icon}</div>
+                <h3>{item.title}</h3>
+                <p>{item.description}</p>
+
+                <div className="download-meta">
+                  <span>Versão {item.version}</span>
+                  <span>{item.size}</span>
+                </div>
+
+                <a className="download-button" href={item.file} download={item.fileName}>
+                  <Download size={17} />
+                  {item.action}
+                </a>
+
+                <span className="download-requirement">{item.requirement}</span>
+                {item.hint ? <span className="download-hint">{item.hint}</span> : null}
+              </article>
+            ))}
+          </div>
+
+          <div className="download-help">
+            <div className="help-card">
+              <div className="help-head">
+                <ShieldCheck size={19} />
+                <h3>Como instalar</h3>
+              </div>
+              <ol className="help-steps">
+                {installSteps.map((step) => (
+                  <li key={step}>{step}</li>
+                ))}
+              </ol>
+            </div>
+
+            <div className="help-card">
+              <div className="help-head">
+                <Wifi size={19} />
+                <h3>Como parear (só na primeira vez)</h3>
+              </div>
+              <ol className="help-steps">
+                {pairSteps.map((step) => (
+                  <li key={step}>{step}</li>
+                ))}
+              </ol>
+            </div>
+          </div>
+
+          <div className="faq-grid">
+            {faq.map((item) => (
+              <details className="faq-item" key={item.q}>
+                <summary>{item.q}</summary>
+                <p>{item.a}</p>
+              </details>
+            ))}
           </div>
         </section>
 
